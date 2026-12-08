@@ -52,4 +52,4 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 - [x] Docker: multi-stage `Dockerfile` and `compose.yaml` (data and model mounted); tested: starts in ~8 s, search and MCP work
 - [x] Pushed to GitHub
 - [ ] Demo GIF or screenshots of a review search and of Claude Code using the MCP tools (needs a screen recording)
-- [ ] Check in the browser that answer text streams word by word (only tool steps were confirmed live)
+- [x] Live progress checked in the browser: tool steps and a thinking summary stream; the API sends the final text in a quick burst after thinking
