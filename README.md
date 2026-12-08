@@ -15,6 +15,7 @@ The assistant uses Claude with two tools: **SQL** for exact numbers, and **searc
 - **SQL and search combined:** Claude can limit a review search with SQL, e.g. "reviews of *late* orders from *Rio de Janeiro*"
 - **An agent loop written by hand** with the official Anthropic Java SDK: Claude decides which tools to call, reads the results, and calls more if it needs them
 - **Self-correction:** when a query fails, Claude gets the error message and fixes the query
+- **Live progress:** answers stream to the page, and each tool step shows as soon as it runs
 - **Answers you can check:** the UI shows every SQL query and review search with its results
 - **Safe by design:** model-written SQL can't change the data (see [Safety](#safety))
 - **Prompt caching:** the schema and instructions are cached between calls, so repeat requests cost less
@@ -215,6 +216,17 @@ Open http://localhost:8080.
 
 Run the tests with `mvn test`.
 
+### With Docker
+
+Steps 1–3 above are still needed, because the data and the model are mounted into the container, not included in the image. Then:
+
+```bash
+export ANTHROPIC_API_KEY=your-key
+docker compose up --build
+```
+
+The image is about 530 MB (JRE and app; ONNX Runtime includes native libraries for Linux, macOS and Windows on Intel and ARM).
+
 ### Configuration
 
 `src/main/resources/application.yml`:
@@ -240,11 +252,14 @@ curl -G localhost:8080/api/search --data-urlencode "q=I did not receive the invo
   --data-urlencode "keywords=nota fiscal" -d limit=5
 ```
 
+`POST /api/chat/stream` takes the same body and sends server-sent events instead: `text` (a piece of Claude's text as it's written), `step` (a finished tool call), then `done` (the full response) or `error`. The chat page uses this one.
+
 The `/api/chat` response contains `answer`, `steps` (each tool call with its input and results, or an error), and the token counts and time.
 
 ## Project structure
 
 ```
+Dockerfile, compose.yaml        container setup
 scripts/
   build_db.sh, build_db.sql     CSV files → data/olist.db
   mcp-stdio.sh                  starts the MCP server over stdio
@@ -258,7 +273,7 @@ src/main/kotlin/com/shopassistant/
   rag/Embedder.kt               text → vector (ONNX, local)
   rag/ReviewIndex.kt            vector + keyword (FTS5) index, hybrid search
   mcp/McpTools.kt               the tools served over MCP
-  web/ChatController.kt         POST /api/chat
+  web/ChatController.kt         POST /api/chat and /api/chat/stream
   web/SearchController.kt       GET /api/search
 src/main/resources/static/
   index.html                    chat page
@@ -279,7 +294,9 @@ See [plan.md](plan.md) for details.
 - [x] Search quality evaluation, which found and fixed a data bug
 - [x] Hybrid search (keywords + vectors): precision@10 from 59% to 89%
 - [x] MCP server: the same tools for Claude Code (HTTP) and Claude Desktop (stdio)
-- [ ] Streaming answers, Docker setup, demo GIF
+- [x] Streaming answers and live tool steps
+- [x] Docker setup
+- [ ] Demo GIF
 
 ## License
 

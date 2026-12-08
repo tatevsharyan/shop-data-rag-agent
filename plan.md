@@ -47,8 +47,9 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 ## Next
 
 ### 7. Make it presentable
-- [ ] README: what it does, architecture diagram, how to run it, accuracy results
-- [ ] Demo GIF or screenshots
-- [ ] Streaming answers in the chat (show progress while Claude works)
-- [ ] Docker setup so it runs with one command
-- [ ] Push to GitHub
+- [x] README: what it does, how it works (diagram), evaluation results, setup, MCP
+- [x] Streaming answers: `POST /api/chat/stream` (server-sent events); the page shows each tool step live, then the answer
+- [x] Docker: multi-stage `Dockerfile` and `compose.yaml` (data and model mounted); tested: starts in ~8 s, search and MCP work
+- [ ] Push the final version to GitHub
+- [ ] Demo GIF or screenshots of a review search and of Claude Code using the MCP tools (needs a screen recording)
+- [ ] Check in the browser that answer text streams word by word (only tool steps were confirmed live)

@@ -1,6 +1,7 @@
 package com.shopassistant.chat
 
 import com.anthropic.client.AnthropicClient
+import com.anthropic.helpers.BetaMessageAccumulator
 import com.anthropic.models.beta.AnthropicBeta
 import com.anthropic.models.beta.messages.BetaCacheControlEphemeral
 import com.anthropic.models.beta.messages.BetaContentBlockParam
@@ -16,10 +17,20 @@ import com.shopassistant.db.SchemaService
 import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Service
 
+/** Receives progress while a question is being answered (used for streaming to the browser). */
+interface ChatListener {
+    /** A piece of text from Claude as it is written. Text written before a tool call is a preamble, not the answer. */
+    fun onText(delta: String) {}
+
+    /** A tool call has finished. */
+    fun onStep(step: ToolStep) {}
+}
+
 /**
  * The agent loop: send the question to Claude with the tools,
  * run each tool call it makes, send the results back, and repeat
- * until Claude gives a final answer.
+ * until Claude gives a final answer. Responses are streamed, so progress
+ * can be shown while Claude works.
  */
 @Service
 class ChatService(
@@ -34,7 +45,7 @@ class ChatService(
         .cacheControl(BetaCacheControlEphemeral.builder().build())
         .build()
 
-    fun ask(request: ChatRequest): ChatResponse {
+    fun ask(request: ChatRequest, listener: ChatListener = object : ChatListener {}): ChatResponse {
         val started = System.currentTimeMillis()
         val steps = mutableListOf<ToolStep>()
         var inputTokens = 0L
@@ -61,7 +72,7 @@ class ChatService(
 
         var toolCalls = 0
         while (true) {
-            val response: BetaMessage = client.beta().messages().create(builder.build())
+            val response = streamOnce(builder.build(), listener)
             response.usage().let {
                 inputTokens += it.inputTokens()
                 outputTokens += it.outputTokens()
@@ -96,12 +107,29 @@ class ChatService(
             val results = toolUses.map { use ->
                 val outcome = tools.run(use.name(), use._input().convert(Map::class.java) ?: emptyMap<String, Any>())
                 steps += outcome.step
+                listener.onStep(outcome.step)
                 BetaContentBlockParam.ofToolResult(
                     BetaToolResultBlockParam.builder().toolUseId(use.id()).content(outcome.content).isError(outcome.isError).build(),
                 )
             }
             builder.addMessage(BetaMessageParam.ofUserOfContentBlockParams(results))
         }
+    }
+
+    /**
+     * One streamed request: pass text to the listener as it arrives and return the complete message.
+     * (eager_input_streaming is left off: tool inputs here are short SQL strings, and keeping it off
+     * keeps the API's strict schema check on them.)
+     */
+    private fun streamOnce(params: MessageCreateParams, listener: ChatListener): BetaMessage {
+        val accumulator = BetaMessageAccumulator.create()
+        client.beta().messages().createStreaming(params).use { stream ->
+            stream.stream().forEach { event ->
+                accumulator.accumulate(event)
+                event.contentBlockDelta().flatMap { it.delta().text() }.ifPresent { listener.onText(it.text()) }
+            }
+        }
+        return accumulator.message()
     }
 
     private fun finish(

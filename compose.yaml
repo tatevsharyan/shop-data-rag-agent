@@ -1,0 +1,12 @@
+# Run with: docker compose up --build
+# Before the first run: build data/olist.db (scripts/build_db.sh) and download the model (scripts/download_model.sh).
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - ANTHROPIC_API_KEY   # passed from your shell; only the web chat needs it
+    volumes:
+      - ./data:/app/data       # olist.db; the app adds the search indexes on first start
+      - ./models:/app/models:ro

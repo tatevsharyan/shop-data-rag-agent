@@ -1,0 +1,9 @@
+target/
+data/
+models/
+logs/
+.git/
+.idea/
+*.iml
+eval/
+docs/

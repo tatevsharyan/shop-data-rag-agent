@@ -45,6 +45,7 @@
   form button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 18px; font: inherit; cursor: pointer; }
   form button:disabled { opacity: .5; cursor: default; }
   .thinking { color: var(--muted); font-style: italic; }
+  .progress { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 </style>
 </head>
 <body>
@@ -168,25 +169,71 @@ function addMessage(cls, html) {
   return div;
 }
 
+// One line per finished tool call while the answer is being written.
+function progressLine(step) {
+  const status = step.error ? "✗" : "✓";
+  if (step.tool === "search_reviews") {
+    return `${status} Searched reviews: “${escapeHtml(step.searchQuery || "")}”${step.error ? "" : ` (${step.rows.length} results)`}`;
+  }
+  return `${status} Ran SQL${step.error ? " (error, retrying)" : ` (${step.rows.length} ${step.rows.length === 1 ? "row" : "rows"})`}`;
+}
+
+// Reads server-sent events from a fetch response and calls onEvent(name, data) for each.
+async function readEvents(res, onEvent) {
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buffer += value;
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const chunk = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+      let name = "message", data = "";
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("event:")) name = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).replace(/^ /, "");
+      }
+      if (data) onEvent(name, JSON.parse(data));
+    }
+  }
+}
+
 form.addEventListener("submit", async e => {
   e.preventDefault();
   const question = input.value.trim();
   if (!question) return;
   input.value = ""; sendBtn.disabled = true;
   addMessage("user", escapeHtml(question));
-  const pending = addMessage("bot thinking", "Looking at the data…");
+  const pending = addMessage("bot", "");
+  const progress = [];
+  let draft = "";
+  const showLive = () => {
+    const lines = progress.map(l => `<div class="progress">${l}</div>`).join("");
+    const body = draft ? renderMarkdown(draft) : `<div class="thinking">${progress.length ? "Thinking about the results…" : "Looking at the data…"}</div>`;
+    pending.innerHTML = lines + body;
+  };
+  showLive();
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch("/api/chat/stream", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: {"Content-Type": "application/json", "Accept": "text/event-stream"},
       body: JSON.stringify({question, history}),
     });
     if (!res.ok) throw new Error(`Server error ${res.status}`);
-    const data = await res.json();
-    pending.className = "msg bot";
-    const cost = `${(data.durationMs / 1000).toFixed(1)} s · ${data.inputTokens.toLocaleString()} input tokens (${data.cachedTokens.toLocaleString()} cached) · ${data.outputTokens.toLocaleString()} output tokens`;
-    pending.innerHTML = renderMarkdown(data.answer) + renderSteps(data.steps) + `<div class="meta">${cost}</div>`;
-    history.push({role: "user", text: question}, {role: "assistant", text: data.answer});
+    let finished = false;
+    await readEvents(res, (name, data) => {
+      if (name === "text") { draft += data.text; showLive(); }
+      else if (name === "step") { progress.push(progressLine(data)); draft = ""; showLive(); } // text before a tool call is not the answer
+      else if (name === "error") throw new Error(data.message);
+      else if (name === "done") {
+        finished = true;
+        const cost = `${(data.durationMs / 1000).toFixed(1)} s · ${data.inputTokens.toLocaleString()} input tokens (${data.cachedTokens.toLocaleString()} cached) · ${data.outputTokens.toLocaleString()} output tokens`;
+        pending.innerHTML = renderMarkdown(data.answer) + renderSteps(data.steps) + `<div class="meta">${cost}</div>`;
+        history.push({role: "user", text: question}, {role: "assistant", text: data.answer});
+      }
+    });
+    if (!finished) throw new Error("The connection closed before the answer was complete.");
   } catch (err) {
     pending.className = "msg bot error";
     pending.textContent = `Something went wrong: ${err.message}`;
