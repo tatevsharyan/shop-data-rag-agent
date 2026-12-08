@@ -158,3 +158,7 @@ See [plan.md](plan.md) for details.
 ## License
 
 The code is released under the MIT license. The Olist dataset is licensed separately under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and isn't included in this repository.
+
+## Visual representation
+<img width="568" height="732" alt="image" src="https://github.com/user-attachments/assets/1c2660d5-db92-4c56-aecf-8716fb1cd562" />
+
