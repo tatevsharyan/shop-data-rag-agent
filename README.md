@@ -11,7 +11,7 @@ The assistant uses Claude with two tools: **SQL** for exact numbers, and **searc
 ## Features
 
 - **Plain-language questions** over a relational database (7 tables, about 500k rows)
-- **Search by meaning across languages:** ask in English and find matching reviews written in Portuguese, using embeddings computed locally (no extra API)
+- **Hybrid review search across languages:** ask in English and find matching reviews written in Portuguese. It combines search by meaning (embeddings computed locally, no extra API) with keyword search (SQLite FTS5).
 - **SQL and search combined:** Claude can limit a review search with SQL, e.g. "reviews of *late* orders from *Rio de Janeiro*"
 - **An agent loop written by hand** with the official Anthropic Java SDK: Claude decides which tools to call, reads the results, and calls more if it needs them
 - **Self-correction:** when a query fails, Claude gets the error message and fixes the query
@@ -66,7 +66,7 @@ sequenceDiagram
 1. **Schema in the prompt.** At startup the app reads each table's `CREATE` statement from SQLite, including column comments such as `-- in BRL` or `-- 1 to 5`, and adds row counts. Together with instructions about the data (dates, currency, how to count unique customers, reviews in Portuguese, when to use which tool), this forms the system prompt. It doesn't change, so it's cached.
 2. **Two tools** (`Tools.kt`), both with strict JSON schema validation:
    - `run_sql(sql)`: one read-only `SELECT`. Use it for counts, sums, rankings and other exact facts.
-   - `search_reviews(query, filter_sql?, limit?)`: reviews closest in meaning to the query. `filter_sql` is a `SELECT` that returns `review_id`s, so the search only looks at those reviews.
+   - `search_reviews(query, keywords?, filter_sql?, limit?)`: reviews that best match the query. With Portuguese `keywords` it's a hybrid search. `filter_sql` is a `SELECT` that returns `review_id`s, so the search only looks at those reviews.
 3. **The loop** (`ChatService.kt`): send the question, run every tool call Claude makes, return the results (or the error), and repeat until Claude answers. A limit on tool calls per question stops runaway loops.
 4. **Conversation:** the browser sends earlier questions and answers back, so follow-up questions work.
 
@@ -75,7 +75,8 @@ sequenceDiagram
 - **Model:** [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (384 dimensions), quantized to int8 and run in the JVM with ONNX Runtime and the Hugging Face tokenizer (`Embedder.kt`). It's multilingual, so English questions match Portuguese reviews. It runs locally, so review text never leaves the machine for indexing.
 - **Indexing:** on first start, the app embeds the 42,120 reviews that have text (reviews with no real text, like "." or "****", are skipped). This takes about 3.5 minutes on a laptop. The vectors are stored in the `review_embeddings` table of the same `olist.db` file, so this happens only once.
 - **Search:** at startup all vectors are loaded into one float array (about 65 MB). A search embeds the question and computes the cosine similarity with every review, which takes about 30 ms. At this size an exact search is fast enough, so an approximate index (HNSW, sqlite-vec, a vector database) would only add complexity.
-- **Combining with SQL:** `filter_sql` runs through the same read-only SQL runner, and the search then ranks only the review ids it returns.
+- **Hybrid search:** Claude can also pass Portuguese keywords (e.g. `nota fiscal`, or `quebrad*` for any ending). They're searched in an SQLite **FTS5** index (BM25 ranking, accents ignored), built once from the same texts. The two rankings (top 100 each) are merged with **reciprocal rank fusion**: each review scores `1 / (60 + rank)` in each list and the scores are added. This needs no tuning and fixes rare topics where search by meaning alone drifts toward common complaints (see [Evaluation](#evaluation)).
+- **Combining with SQL:** `filter_sql` runs through the same read-only SQL runner, and both searches then rank only the review ids it returns.
 
 | English search | Top match (Portuguese) | Meaning |
 |---|---|---|
@@ -92,21 +93,23 @@ Most of this data is structured: prices, dates, scores, states. Questions like "
 
 The review search is measured by a free check that doesn't call Claude (`RetrievalEvalTest.kt`):
 
-- **21 English test searches** (`eval/retrieval/cases.json`), each with the Portuguese words a matching review would contain, e.g. *quebrado, danificado, rachado…* for "product arrived broken".
-- **Precision@10:** the share of the top 10 results that contain one of those words.
+- **21 English test searches** (`eval/retrieval/cases.json`). Each has the Portuguese words a matching review would contain (e.g. *quebrado, danificado, rachado…* for "product arrived broken"), plus short Portuguese keywords like the ones Claude passes in hybrid mode.
+- **Precision@10:** the share of the top 10 results that contain one of the relevance words.
 - **Star agreement:** complaint searches should return mostly 1–2★ reviews, and praise searches 4–5★.
 
-| Metric | Score |
-|---|---|
-| Precision@10 | **59%** |
-| Precision@5 | 64% |
-| Star agreement@10 | 88% |
+| Metric | Meaning only | Hybrid (meaning + keywords) |
+|---|---|---|
+| **Precision@10** | 59% | **89%** |
+| Precision@5 | 64% | 93% |
+| Star agreement@10 | 88% | 89% |
+| Time per search | ~25 ms | ~25 ms |
 
-Common topics (late delivery, refunds, product quality) score 80–100%. Rare topics with a clear keyword score low: 376 reviews mention *"nota fiscal"* (invoice), but only 1 reaches the top 10 for "I did not receive the invoice". Search by meaning drifts toward the most common complaint, "I didn't receive my order". Hybrid search is the next step, to address this.
+**How it got here:**
+1. **The first run found a data bug.** 260 reviews with no real text (".", "****", empty lines) had been embedded and filled the results for rare topics. They're now excluded.
+2. **Search by meaning alone worked for common topics** (late delivery, refunds, quality: 80–100%) **but not for rare ones.** 376 reviews mention *"nota fiscal"* (invoice), yet only 1 reached the top 10 for "I did not receive the invoice". Results drifted toward the most common complaint, "I didn't receive my order".
+3. **Hybrid search fixed this:** invoice went from 10% to 60%, sizes from 30% to 80%, packaging from 20% to 70%, and no search got worse.
 
-The check also found a data bug: 260 reviews with no real text (".", "****", empty lines) had been embedded and showed up in the results for rare topics. They're now excluded.
-
-The keyword labels are approximate, so the full report (`eval/retrieval/report.md`) lists the top 10 for every search, marking each result as relevant or not.
+**Caveat:** the relevance labels are keyword patterns, and the hybrid keywords overlap with them, which favors hybrid search in the headline number. That's why the report (`eval/retrieval/report.md`) lists the top 10 for both modes on every search, and the hybrid gains hold up when you read them: for example *"NÃO VEIO A NOTA FISCAL"* (*the invoice didn't come*), *"Faltou a nota fiscal"* (*the invoice was missing*). Star agreement, which doesn't depend on keywords, stayed the same.
 
 ```bash
 mvn test -Dgroups=eval -Dsurefire.excludedGroups=   # about 10 seconds
@@ -138,6 +141,7 @@ The data is the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/data
 | `payments` | 103,886 | payment type, installments, value |
 | `reviews` | 99,224 | score from 1 to 5, plus a title and message in Portuguese |
 | `review_embeddings` | 42,120 | one vector per review with text (created by the app) |
+| `reviews_fts` | 42,120 | keyword index of the same texts (created by the app) |
 
 `scripts/build_db.sql` turns the raw CSVs into a clean database. It renames columns to clear names (and fixes typos like `lenght`), sets real types, turns empty strings into `NULL`, translates product categories to English, and adds indexes. The map coordinates table (1M rows) is left out because it doesn't help answer questions.
 
@@ -147,6 +151,7 @@ The data is the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/data
 - **Anthropic Java SDK**, using **Claude Opus 5.5** with tool use, prompt caching and server-side refusal fallback
 - **SQLite** through `sqlite-jdbc`
 - **ONNX Runtime** and **DJL Hugging Face tokenizers** for local embeddings (multilingual-e5-small)
+- **SQLite FTS5** for keyword search
 - A plain HTML/JS chat page, with no frontend build step
 - **JUnit 5** for tests
 
@@ -194,8 +199,9 @@ curl -X POST localhost:8080/api/chat \
   -H 'Content-Type: application/json' \
   -d '{"question": "Which states have the most customers?"}'
 
-# Search reviews directly (no Claude, free)
-curl -G localhost:8080/api/search --data-urlencode "q=product arrived broken" -d limit=5
+# Search reviews directly (no Claude, free). keywords is optional: with it, the search is hybrid
+curl -G localhost:8080/api/search --data-urlencode "q=I did not receive the invoice" \
+  --data-urlencode "keywords=nota fiscal" -d limit=5
 ```
 
 The `/api/chat` response contains `answer`, `steps` (each tool call with its input and results, or an error), and the token counts and time.
@@ -213,7 +219,7 @@ src/main/kotlin/com/shopassistant/
   db/SqlRunner.kt               read-only query runner with limits
   db/SchemaService.kt           schema description for the prompt
   rag/Embedder.kt               text → vector (ONNX, local)
-  rag/ReviewIndex.kt            builds, stores and searches review vectors
+  rag/ReviewIndex.kt            vector + keyword (FTS5) index, hybrid search
   web/ChatController.kt         POST /api/chat
   web/SearchController.kt       GET /api/search
 src/main/resources/static/
@@ -232,8 +238,8 @@ See [plan.md](plan.md) for details.
 - [x] Clean SQLite database from the Olist CSV files
 - [x] Web chat: question → SQL → answer, with self-correction and safety checks
 - [x] Search reviews by meaning: local multilingual embeddings, a `search_reviews` tool, and SQL filters
-- [x] Search quality evaluation: 59% precision@10, with a data bug found and fixed
-- [ ] **Hybrid search** (keywords + vectors) to fix rare-topic searches, measured with the same evaluation
+- [x] Search quality evaluation, which found and fixed a data bug
+- [x] Hybrid search (keywords + vectors): precision@10 from 59% to 89%
 - [ ] **MCP server**: the same tools available to Claude Desktop and Claude Code
 - [ ] Streaming answers, Docker setup, demo GIF
 

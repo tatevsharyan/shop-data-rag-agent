@@ -10,6 +10,7 @@ data class ToolStep(
     val tool: String,                    // run_sql or search_reviews
     val sql: String? = null,             // run_sql: the query; search_reviews: the optional filter
     val searchQuery: String? = null,     // search_reviews: what to look for
+    val keywords: String? = null,        // search_reviews: Portuguese keywords (hybrid search)
     val columns: List<String> = emptyList(),
     val rows: List<List<Any?>> = emptyList(),
     val truncated: Boolean = false,

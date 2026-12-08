@@ -13,6 +13,9 @@ import org.springframework.web.bind.annotation.RestController
 class SearchController(private val reviewIndex: ReviewIndex) {
 
     @GetMapping("/search")
-    fun search(@RequestParam q: String, @RequestParam(defaultValue = "10") limit: Int): List<ReviewHit> =
-        reviewIndex.search(q, limit.coerceIn(1, 50))
+    fun search(
+        @RequestParam q: String,
+        @RequestParam(required = false) keywords: String?,
+        @RequestParam(defaultValue = "10") limit: Int,
+    ): List<ReviewHit> = reviewIndex.search(q, limit.coerceIn(1, 50), keywords = keywords?.takeIf { it.isNotBlank() })
 }

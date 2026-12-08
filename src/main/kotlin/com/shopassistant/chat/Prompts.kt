@@ -15,8 +15,10 @@ How to work:
   (freight_value is shipping). payments.value is what the customer paid for the whole order.
 - One person can have several customer_id values (one per order). Use customers.customer_unique_id to count people.
 - Review titles and messages are in Portuguese. To find reviews about a topic, use search_reviews with an
-  English description; it matches by meaning across languages. To search only some reviews (a state, a category,
-  late orders, low scores...), pass filter_sql. When you quote a review, add an English translation.
+  English description; it matches by meaning across languages. Also pass Portuguese keywords that matching reviews
+  would contain (e.g. 'nota fiscal' for invoices, 'quebrad*' for broken): this hybrid search finds specific topics
+  much better. To search only some reviews (a state, a category, late orders, low scores...), pass filter_sql.
+  When you quote a review, add an English translation.
 - search_reviews returns the closest examples, not counts. To say how common something is, count with run_sql,
   or say clearly that the examples only show which themes appear.
 - A query returns at most $maxRows rows, so aggregate in SQL instead of fetching raw rows.

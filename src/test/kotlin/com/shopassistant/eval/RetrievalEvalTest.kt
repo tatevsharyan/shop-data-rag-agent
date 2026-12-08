@@ -12,7 +12,9 @@ import java.text.Normalizer
 import java.time.LocalDate
 
 /**
- * Measures review search quality without calling Claude.
+ * Measures review search quality without calling Claude, for two modes:
+ * - meaning: search by meaning only (the English query)
+ * - hybrid: search by meaning + keyword search on the case's Portuguese keywords, merged by rank fusion
  *
  * For each English query in eval/retrieval/cases.json we take the top 10 reviews and check:
  * - precision@10: share of results whose text contains one of the case's Portuguese keywords
@@ -26,7 +28,7 @@ import java.time.LocalDate
 @Tag("eval")
 class RetrievalEvalTest {
 
-    data class Case(val id: String, val query: String, val relevant: Regex, val stars: String?)
+    data class Case(val id: String, val query: String, val keywords: String, val relevant: Regex, val stars: String?)
 
     data class CaseResult(val case: Case, val hits: List<ReviewHit>, val relevant: List<Boolean>, val starsOk: List<Boolean>?) {
         val precision = relevant.count { it }.toDouble() / hits.size
@@ -45,9 +47,20 @@ class RetrievalEvalTest {
         val index = ReviewIndex(props, Embedder(props))
         val cases = loadCases(File("eval/retrieval/cases.json"))
 
+        val meaning = evaluate(cases) { index.search(it.query, k) }
+        val hybrid = evaluate(cases) { index.search(it.query, k, keywords = it.keywords) }
+
+        val report = buildReport(meaning, hybrid, index.size)
+        File("eval/retrieval/report.md").writeText(report)
+        println(report.substringBefore("## Per case"))
+    }
+
+    private data class Run(val results: List<CaseResult>, val msPerQuery: Long)
+
+    private fun evaluate(cases: List<Case>, search: (Case) -> List<ReviewHit>): Run {
         val started = System.currentTimeMillis()
         val results = cases.map { c ->
-            val hits = index.search(c.query, k)
+            val hits = search(c)
             val relevant = hits.map { c.relevant.containsMatchIn(normalize("${it.title ?: ""} ${it.message ?: ""}")) }
             val starsOk = when (c.stars) {
                 "low" -> hits.map { it.score <= 2 }
@@ -56,18 +69,14 @@ class RetrievalEvalTest {
             }
             CaseResult(c, hits, relevant, starsOk)
         }
-        val msPerQuery = (System.currentTimeMillis() - started) / cases.size
-
-        val report = buildReport(results, index.size, msPerQuery)
-        File("eval/retrieval/report.md").writeText(report)
-        println(report.substringBefore("## Per case"))
+        return Run(results, (System.currentTimeMillis() - started) / cases.size)
     }
 
     private fun loadCases(file: File): List<Case> {
         @Suppress("UNCHECKED_CAST")
         val raw = JsonMapper.builder().build().readValue(file, List::class.java) as List<Map<String, Any?>>
         return raw.map {
-            Case(it["id"] as String, it["query"] as String, Regex(it["relevant"] as String), it["stars"] as String?)
+            Case(it["id"] as String, it["query"] as String, it["keywords"] as String, Regex(it["relevant"] as String), it["stars"] as String?)
         }
     }
 
@@ -77,38 +86,50 @@ class RetrievalEvalTest {
 
     private fun pct(x: Double) = "%.0f%%".format(x * 100)
 
-    private fun buildReport(results: List<CaseResult>, indexSize: Int, msPerQuery: Long): String = buildString {
-        val meanP = results.map { it.precision }.average()
-        val meanP5 = results.map { it.precisionAt5 }.average()
-        val starCases = results.filter { it.starAgreement != null }
-        val meanStars = starCases.map { it.starAgreement!! }.average()
+    private fun summary(run: Run): Triple<Double, Double, Double> = Triple(
+        run.results.map { it.precision }.average(),
+        run.results.map { it.precisionAt5 }.average(),
+        run.results.mapNotNull { it.starAgreement }.average(),
+    )
+
+    private fun buildReport(meaning: Run, hybrid: Run, indexSize: Int): String = buildString {
+        val (mP, mP5, mS) = summary(meaning)
+        val (hP, hP5, hS) = summary(hybrid)
+        val n = meaning.results.size
 
         appendLine("# Review search evaluation")
         appendLine()
-        appendLine("Run on ${LocalDate.now()} · ${results.size} queries · top $k results each · $indexSize reviews indexed · ~$msPerQuery ms per query")
+        appendLine("Run on ${LocalDate.now()} · $n queries · top $k results each · $indexSize reviews indexed")
         appendLine()
-        appendLine("| Metric | Score |")
-        appendLine("|---|---|")
-        appendLine("| **Precision@10** (keyword-labelled) | **${pct(meanP)}** |")
-        appendLine("| Precision@5 | ${pct(meanP5)} |")
-        appendLine("| Star agreement@10 (${starCases.size} complaint/praise queries) | ${pct(meanStars)} |")
+        appendLine("| Metric | Meaning only | Hybrid (meaning + keywords) |")
+        appendLine("|---|---|---|")
+        appendLine("| **Precision@10** | ${pct(mP)} | **${pct(hP)}** |")
+        appendLine("| Precision@5 | ${pct(mP5)} | ${pct(hP5)} |")
+        appendLine("| Star agreement@10 | ${pct(mS)} | ${pct(hS)} |")
+        appendLine("| Time per query | ${meaning.msPerQuery} ms | ${hybrid.msPerQuery} ms |")
         appendLine()
-        appendLine("Relevance labels are Portuguese keyword patterns (see `cases.json`), so they are approximate: a result marked ✗ can be a real miss or a synonym the pattern doesn't cover. Every ✗ is listed below.")
+        appendLine("Relevance labels are Portuguese keyword patterns (`relevant` in `cases.json`), so they are approximate: a result marked ✗ can be a real miss or a synonym the pattern doesn't cover.")
+        appendLine("The hybrid mode searches with each case's `keywords` (a short translation, like Claude would pass). These overlap with the labels, which favours keyword search, so the per-case lists below matter more than the headline number.")
         appendLine()
-        appendLine("| Case | Query | P@10 | P@5 | Stars |")
-        appendLine("|---|---|---|---|---|")
-        results.sortedBy { it.precision }.forEach {
-            appendLine("| ${it.case.id} | ${it.case.query} | ${pct(it.precision)} | ${pct(it.precisionAt5)} | ${it.starAgreement?.let(::pct) ?: "–"} |")
+        appendLine("| Case | Query | Keywords | P@10 meaning | P@10 hybrid | Stars meaning | Stars hybrid |")
+        appendLine("|---|---|---|---|---|---|---|")
+        meaning.results.zip(hybrid.results).sortedBy { it.second.precision - it.first.precision }.forEach { (m, h) ->
+            appendLine("| ${m.case.id} | ${m.case.query} | ${m.case.keywords} | ${pct(m.precision)} | ${pct(h.precision)} | ${m.starAgreement?.let(::pct) ?: "–"} | ${h.starAgreement?.let(::pct) ?: "–"} |")
         }
         appendLine()
         appendLine("## Per case")
-        results.forEach { r ->
+        meaning.results.zip(hybrid.results).forEach { (m, h) ->
             appendLine()
-            appendLine("### ${r.case.id}: \"${r.case.query}\" (P@10 ${pct(r.precision)})")
-            appendLine()
-            r.hits.forEachIndexed { i, h ->
-                val text = listOfNotNull(h.title, h.message).joinToString(" | ").replace(Regex("\\s+"), " ").take(140)
-                appendLine("${i + 1}. ${if (r.relevant[i]) "✓" else "✗"} ${h.score}★ `${"%.3f".format(h.similarity)}` $text")
+            appendLine("### ${m.case.id}: \"${m.case.query}\"")
+            for ((label, r) in listOf("Meaning only" to m, "Hybrid, keywords: ${m.case.keywords}" to h)) {
+                appendLine()
+                appendLine("**$label** (P@10 ${pct(r.precision)})")
+                appendLine()
+                r.hits.forEachIndexed { i, hit ->
+                    val text = listOfNotNull(hit.title, hit.message).joinToString(" | ").replace(Regex("\\s+"), " ").take(140)
+                    val kw = if (hit.keywordMatch) " 🔑" else ""
+                    appendLine("${i + 1}. ${if (r.relevant[i]) "✓" else "✗"} ${hit.score}★ `${"%.3f".format(hit.similarity)}`$kw $text")
+                }
             }
         }
     }

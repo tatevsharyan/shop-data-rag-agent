@@ -37,13 +37,20 @@ class Tools(
         tool(
             name = "search_reviews",
             description = "Find customer reviews by meaning, not exact words. Works across languages: describe what you are " +
-                "looking for in English and it finds matching Portuguese reviews. Returns the closest reviews with their " +
+                "looking for in English and it finds matching Portuguese reviews. Adding Portuguese keywords makes it a hybrid " +
+                "search, which is much better for specific topics (invoices, tracking, sizes). Returns the closest reviews with their " +
                 "score (1-5), order_id, text and a similarity value. Use it to learn what customers say about a topic. " +
                 "It returns examples, not counts.",
             properties = mapOf(
                 "query" to mapOf(
                     "type" to "string",
                     "description" to "What the reviews should be about, e.g. 'product arrived broken' or 'delivery was very late'.",
+                ),
+                "keywords" to mapOf(
+                    "type" to "string",
+                    "description" to "Optional but recommended. Comma-separated Portuguese words or phrases a matching review " +
+                        "would contain, for keyword search alongside search by meaning. A trailing * matches any ending. " +
+                        "Example for broken items: 'quebrad*, danificad*'. Example for invoices: 'nota fiscal'.",
                 ),
                 "filter_sql" to mapOf(
                     "type" to "string",
@@ -61,6 +68,7 @@ class Tools(
         "run_sql" -> runSql(input["sql"] as? String)
         "search_reviews" -> searchReviews(
             input["query"] as? String,
+            input["keywords"] as? String,
             input["filter_sql"] as? String,
             (input["limit"] as? Number)?.toInt() ?: 10,
         )
@@ -81,7 +89,7 @@ class Tools(
         }
     }
 
-    private fun searchReviews(query: String?, filterSql: String?, limit: Int): ToolOutcome {
+    private fun searchReviews(query: String?, keywords: String?, filterSql: String?, limit: Int): ToolOutcome {
         if (query.isNullOrBlank()) return error("search_reviews", "Missing 'query' input.")
         val k = limit.coerceIn(1, 30)
         return try {
@@ -92,8 +100,8 @@ class Tools(
                 }
                 r.rows.mapNotNull { it[0] as? String }
             }
-            val hits = reviewIndex.search(query, k, candidates)
-            log.info("search_reviews '{}' (filter: {} reviews) -> {} hits", query, candidates?.size ?: "none", hits.size)
+            val hits = reviewIndex.search(query, k, candidates, keywords?.takeIf { it.isNotBlank() })
+            log.info("search_reviews '{}' keywords '{}' (filter: {} reviews) -> {} hits", query, keywords ?: "", candidates?.size ?: "none", hits.size)
 
             val forClaude = mapOf(
                 "searched_reviews" to (candidates?.size ?: reviewIndex.size),
@@ -101,19 +109,20 @@ class Tools(
                     mapOf(
                         "review_id" to it.reviewId, "order_id" to it.orderId, "score" to it.score, "created_at" to it.createdAt,
                         "title" to it.title, "message" to it.message, "similarity" to "%.3f".format(it.similarity).toDouble(),
+                        "keyword_match" to it.keywordMatch,
                     )
                 },
             )
             val step = ToolStep(
-                tool = "search_reviews", sql = filterSql, searchQuery = query,
-                columns = listOf("similarity", "score", "title", "message"),
-                rows = hits.map { listOf("%.3f".format(it.similarity), it.score, it.title, it.message) },
+                tool = "search_reviews", sql = filterSql, searchQuery = query, keywords = keywords,
+                columns = listOf("similarity", "keyword", "score", "title", "message"),
+                rows = hits.map { listOf("%.3f".format(it.similarity), if (it.keywordMatch) "yes" else "", it.score, it.title, it.message) },
             )
             ToolOutcome(json.writeValueAsString(forClaude), false, step)
         } catch (e: Exception) {
             val message = e.message ?: e.javaClass.simpleName
             log.info("search_reviews failed: {}", message)
-            ToolOutcome("Search failed: $message", true, ToolStep("search_reviews", filterSql, query, error = message))
+            ToolOutcome("Search failed: $message", true, ToolStep("search_reviews", filterSql, query, keywords, error = message))
         }
     }
 

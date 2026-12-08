@@ -136,6 +136,7 @@ function renderSteps(steps) {
     let html = `<div class="step">`;
     if (s.tool === "search_reviews") {
       html += `<strong>Step ${i + 1} · review search</strong><div class="search-query">“${escapeHtml(s.searchQuery || "")}”</div>`;
+      if (s.keywords) html += `<div class="note">keywords: ${escapeHtml(s.keywords)}</div>`;
       if (s.sql) html += `<div class="note">only reviews matching:</div><pre>${escapeHtml(s.sql.trim())}</pre>`;
     } else {
       html += `<strong>Step ${i + 1} · SQL</strong><pre>${escapeHtml((s.sql || "").trim())}</pre>`;

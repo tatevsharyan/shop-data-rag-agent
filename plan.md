@@ -32,11 +32,12 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 - [x] Baseline: **59% precision@10**, 64% precision@5, 88% star agreement. Weak on rare keyword topics (invoice: 376 matching reviews exist, only 1 in the top 10)
 - [ ] Later, optional: test questions for the full chat answers (this one calls Claude and costs money)
 
-## Next
-
 ### 5. Hybrid search
-- [ ] Keyword search with SQLite FTS5, combined with search by meaning (reciprocal rank fusion)
-- [ ] Rerun the search-quality check and keep hybrid search only if the score improves
+- [x] Keyword search with SQLite FTS5 (accents ignored), combined with search by meaning by reciprocal rank fusion
+- [x] `search_reviews` takes optional Portuguese `keywords`; the prompt tells Claude to pass them
+- [x] Search-quality check, both modes: precision@10 **59% → 89%**, precision@5 64% → 93%, no search got worse
+
+## Next
 
 ### 6. MCP server
 - [ ] Offer the same tools (`run_sql`, `search_reviews`, `get_schema`) over MCP with Spring AI
