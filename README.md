@@ -4,11 +4,9 @@ Ask questions about an online shop's data in plain language and get answers back
 
 The assistant uses Claude to turn a question into SQL, runs the SQL on a local SQLite database of about 100k real orders and reviews, and answers from the results. Every answer shows the queries it ran and the rows it got back, so you can check it.
 
-> **Q:** How does late delivery affect review scores?
->
-> **A:** Late delivery hurts review scores a lot. On-time orders average **4.29 stars**, while late orders average **2.27**. Even 1–3 days late lowers the average by about 1 star. Late orders are only about 7% of deliveries, but they account for about 37% of 1-star reviews.
->
-> *2 SQL queries · 16 s*
+<p align="center">
+  <img src="docs/screenshot.png" alt="Chat answering 'What were the top 5 product categories by sales in 2017?' with a table, and the SQL query and result rows below it" width="700">
+</p>
 
 ## Features
 
@@ -158,7 +156,3 @@ See [plan.md](plan.md) for details.
 ## License
 
 The code is released under the MIT license. The Olist dataset is licensed separately under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and isn't included in this repository.
-
-## Visual representation
-<img width="568" height="732" alt="image" src="https://github.com/user-attachments/assets/1c2660d5-db92-4c56-aecf-8716fb1cd562" />
-
