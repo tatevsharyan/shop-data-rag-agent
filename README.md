@@ -19,6 +19,7 @@ The assistant uses Claude with two tools: **SQL** for exact numbers, and **searc
 - **Safe by design:** model-written SQL can't change the data (see [Safety](#safety))
 - **Prompt caching:** the schema and instructions are cached between calls, so repeat requests cost less
 - **Cost display:** time and tokens are shown for each answer
+- **MCP server:** the same tools are available to any MCP client, such as Claude Code or Claude Desktop, over HTTP or stdio (see [MCP server](#mcp-server))
 
 ## Example
 
@@ -89,6 +90,38 @@ sequenceDiagram
 
 Most of this data is structured: prices, dates, scores, states. Questions like "top categories by sales in 2017" need exact aggregation, which SQL does well and vector search can't do. Review texts are the exception: finding "complaints about broken items" needs search by meaning, because people use many different words for it. Claude chooses the tool for each part of the question, and `filter_sql` lets the two work together.
 
+## MCP server
+
+The tools are also served over the [Model Context Protocol](https://modelcontextprotocol.io), so any MCP client can query the shop data with its own model. The MCP tools call the same code as the web chat (`Tools.kt`), so the read-only SQL checks and the hybrid search are identical.
+
+| Tool | What it does |
+|---|---|
+| `get_schema` | How to use the tools, notes on the data, and the database schema. Clients are told to call it first. |
+| `run_sql` | One read-only `SELECT`, with rows returned as JSON |
+| `search_reviews` | Hybrid review search (`query`, `keywords?`, `filter_sql?`, `limit?`) |
+
+All three are marked read-only. Errors (e.g. a rejected `DELETE`) come back as MCP tool errors, so the client's model can fix its call.
+
+**Claude Code (HTTP):** while the app is running, the server is at `http://localhost:8080/mcp` (streamable HTTP):
+
+```bash
+claude mcp add --transport http shop-data http://localhost:8080/mcp
+```
+
+**Claude Desktop (stdio):** build the jar once (`mvn -DskipTests package`), then add this to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "shop-data": {
+      "command": "/absolute/path/to/shop-data-rag-agent/scripts/mcp-stdio.sh"
+    }
+  }
+}
+```
+
+The stdio mode (`application-stdio.yml`) starts without the web server or an Anthropic API key, since the client's model does the reasoning. Logs go to `logs/mcp-stdio.log`, because stdout is reserved for MCP messages.
+
 ## Evaluation
 
 The review search is measured by a free check that doesn't call Claude (`RetrievalEvalTest.kt`):
@@ -154,6 +187,7 @@ The data is the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/data
 - **SQLite** through `sqlite-jdbc`
 - **ONNX Runtime** and **DJL Hugging Face tokenizers** for local embeddings (multilingual-e5-small)
 - **SQLite FTS5** for keyword search
+- **Spring AI MCP server** (streamable HTTP and stdio)
 - A plain HTML/JS chat page, with no frontend build step
 - **JUnit 5** for tests
 
@@ -213,6 +247,7 @@ The `/api/chat` response contains `answer`, `steps` (each tool call with its inp
 ```
 scripts/
   build_db.sh, build_db.sql     CSV files → data/olist.db
+  mcp-stdio.sh                  starts the MCP server over stdio
   download_model.sh             embedding model → models/
 src/main/kotlin/com/shopassistant/
   chat/ChatService.kt           agent loop: Claude ↔ tools
@@ -222,6 +257,7 @@ src/main/kotlin/com/shopassistant/
   db/SchemaService.kt           schema description for the prompt
   rag/Embedder.kt               text → vector (ONNX, local)
   rag/ReviewIndex.kt            vector + keyword (FTS5) index, hybrid search
+  mcp/McpTools.kt               the tools served over MCP
   web/ChatController.kt         POST /api/chat
   web/SearchController.kt       GET /api/search
 src/main/resources/static/
@@ -242,7 +278,7 @@ See [plan.md](plan.md) for details.
 - [x] Search reviews by meaning: local multilingual embeddings, a `search_reviews` tool, and SQL filters
 - [x] Search quality evaluation, which found and fixed a data bug
 - [x] Hybrid search (keywords + vectors): precision@10 from 59% to 89%
-- [ ] **MCP server**: the same tools available to Claude Desktop and Claude Code
+- [x] MCP server: the same tools for Claude Code (HTTP) and Claude Desktop (stdio)
 - [ ] Streaming answers, Docker setup, demo GIF
 
 ## License

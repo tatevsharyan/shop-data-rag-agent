@@ -5,3 +5,4 @@ data/raw/
 data/*.db
 .env
 models/
+logs/

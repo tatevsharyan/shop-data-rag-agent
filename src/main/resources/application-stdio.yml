@@ -1,0 +1,17 @@
+# MCP over stdio, for clients that start the server as a program (e.g. Claude Desktop).
+# stdout carries the MCP messages, so nothing else may print there: no web server, no banner,
+# and logs go to a file.
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+  ai:
+    mcp:
+      server:
+        stdio: true
+
+logging:
+  pattern:
+    console: ""
+  file:
+    name: logs/mcp-stdio.log

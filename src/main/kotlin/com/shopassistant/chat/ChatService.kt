@@ -13,6 +13,7 @@ import com.anthropic.models.beta.messages.BetaToolResultBlockParam
 import com.anthropic.models.beta.messages.MessageCreateParams
 import com.shopassistant.AppProperties
 import com.shopassistant.db.SchemaService
+import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Service
 
 /**
@@ -22,7 +23,7 @@ import org.springframework.stereotype.Service
  */
 @Service
 class ChatService(
-    private val client: AnthropicClient,
+    @Lazy private val client: AnthropicClient, // created on first use, so MCP-only mode needs no API key
     private val tools: Tools,
     private val props: AppProperties,
     schema: SchemaService,

@@ -37,11 +37,14 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 - [x] `search_reviews` takes optional Portuguese `keywords`; the prompt tells Claude to pass them
 - [x] Search-quality check, both modes: precision@10 **59% → 89%**, precision@5 64% → 93%, no search got worse
 
-## Next
-
 ### 6. MCP server
-- [ ] Offer the same tools (`run_sql`, `search_reviews`, `get_schema`) over MCP with Spring AI
-- [ ] Connect it to Claude Desktop / Claude Code and record a short demo
+- [x] `get_schema`, `run_sql` and `search_reviews` over MCP with Spring AI (`McpTools.kt`), reusing the chat's tool code
+- [x] Streamable HTTP at `/mcp` inside the app, for Claude Code
+- [x] stdio mode (`scripts/mcp-stdio.sh`, no web server and no API key), for Claude Desktop
+- [x] Tested with raw MCP messages over both transports: handshake, tool list, tool calls, and a blocked `DELETE`
+- [ ] Try it in Claude Desktop / Claude Code and record a short demo
+
+## Next
 
 ### 7. Make it presentable
 - [ ] README: what it does, architecture diagram, how to run it, accuracy results

@@ -8,3 +8,14 @@ shop-assistant:
 
 server:
   port: 8080
+
+spring:
+  ai:
+    mcp:
+      server:
+        name: shop-data
+        protocol: STREAMABLE   # served at /mcp (the default is the older SSE transport)
+        version: 0.1.0
+        instructions: >
+          Tools for the Olist online shop data (orders 2016-2018 and Portuguese customer reviews).
+          Call get_schema first: it explains the data and how to use run_sql and search_reviews.

@@ -2,7 +2,8 @@ package com.shopassistant.chat
 
 object Prompts {
 
-    fun system(schema: String, maxRows: Int) = """
+    /** How to use the tools and read the data. Shared by the web chat and the MCP server. */
+    fun guide(maxRows: Int) = """
 You answer questions about an online shop using two tools:
 - run_sql: SQL on the shop database, for exact numbers and facts.
 - search_reviews: finds customer reviews by meaning, for what customers say about something.
@@ -27,7 +28,9 @@ How to work:
 - A query returns at most $maxRows rows, so aggregate in SQL instead of fetching raw rows.
 - If a query fails, read the error, fix the query and try again.
 - If the data cannot answer the question, say so.
+""".trim()
 
+    fun system(schema: String, maxRows: Int) = guide(maxRows) + "\n\n" + """
 How to answer:
 - Answer briefly, in the language of the question. Lead with the answer and the key numbers.
 - Do not paste SQL: the app shows the queries you ran.
