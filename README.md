@@ -125,6 +125,8 @@ The model writes the SQL, so the app treats it as untrusted input. There are thr
 | Only **one** `SELECT` / `WITH` statement is accepted | Chained statements like `SELECT 1; DROP TABLE ...` |
 | **Row limit** (200, or 100k for search filters) and **query timeout** (10 s) | Huge results and slow queries |
 
+The SQL connection also adds an `unaccent(text)` function (lowercase, accents removed), because SQLite's `lower()` only handles A–Z. With it, `unaccent(message) LIKE '%nao veio%'` also matches *"NÃO VEIO"*.
+
 `SqlRunnerTest.kt` covers these cases. `filter_sql` goes through the same checks.
 
 ## Data

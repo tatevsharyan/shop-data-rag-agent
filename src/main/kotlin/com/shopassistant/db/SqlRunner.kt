@@ -1,11 +1,13 @@
 package com.shopassistant.db
 
 import com.shopassistant.AppProperties
+import org.sqlite.Function
 import org.sqlite.SQLiteConfig
 import org.sqlite.SQLiteDataSource
 import org.springframework.stereotype.Component
 import java.io.File
 import java.sql.Connection
+import java.text.Normalizer
 
 data class QueryResult(
     val columns: List<String>,
@@ -34,7 +36,8 @@ class SqlRunner(private val props: AppProperties) {
         url = "jdbc:sqlite:${file.absolutePath}"
     }
 
-    fun connection(): Connection = dataSource.connection
+    /** A read-only connection with the unaccent() SQL function added. */
+    fun connection(): Connection = dataSource.connection.also { Function.create(it, "unaccent", Unaccent()) }
 
     fun run(sql: String, maxRows: Int = props.maxRows): QueryResult {
         val statement = validate(sql)
@@ -65,5 +68,21 @@ class SqlRunner(private val props: AppProperties) {
             throw UnsafeQueryException("Only SELECT queries are allowed.")
         }
         return trimmed
+    }
+}
+
+/**
+ * unaccent(text): lowercase and remove accents, so unaccent('NÃO VEIO') = 'nao veio'.
+ * SQLite's own lower() only handles A-Z, which makes LIKE searches on Portuguese text miss matches.
+ */
+class Unaccent : Function() {
+    override fun xFunc() {
+        val text = value_text(0)
+        if (text == null) result() else result(unaccent(text))
+    }
+
+    companion object {
+        fun unaccent(text: String): String =
+            Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
     }
 }

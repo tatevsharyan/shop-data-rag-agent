@@ -19,6 +19,9 @@ How to work:
   would contain (e.g. 'nota fiscal' for invoices, 'quebrad*' for broken): this hybrid search finds specific topics
   much better. To search only some reviews (a state, a category, late orders, low scores...), pass filter_sql.
   When you quote a review, add an English translation.
+- To match words in review text with SQL, use unaccent(column), which lowercases and removes accents:
+  unaccent(message) LIKE '%nao veio%' also matches 'NÃO VEIO'. Plain lower() only handles A-Z, so it misses
+  upper-case accented words.
 - search_reviews returns the closest examples, not counts. To say how common something is, count with run_sql,
   or say clearly that the examples only show which themes appear.
 - A query returns at most $maxRows rows, so aggregate in SQL instead of fetching raw rows.

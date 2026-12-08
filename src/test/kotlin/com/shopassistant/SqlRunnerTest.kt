@@ -49,4 +49,18 @@ class SqlRunnerTest {
         }
         assertEquals(99441, (runner.run("SELECT COUNT(*) FROM orders").rows[0][0] as Number).toInt())
     }
+
+    @Test
+    fun `unaccent lowercases and removes accents`() {
+        val r = runner.run("SELECT unaccent('NÃO VEIO A NOTA FISCAL') AS t, unaccent(NULL) AS n")
+        assertEquals("nao veio a nota fiscal", r.rows[0][0])
+        assertEquals(null, r.rows[0][1])
+    }
+
+    @Test
+    fun `unaccent finds upper-case reviews that lower misses`() {
+        val withLower = runner.run("SELECT COUNT(*) FROM reviews WHERE lower(message) LIKE '%não veio%'").rows[0][0] as Number
+        val withUnaccent = runner.run("SELECT COUNT(*) FROM reviews WHERE unaccent(message) LIKE '%nao veio%'").rows[0][0] as Number
+        assertTrue(withUnaccent.toInt() > withLower.toInt())
+    }
 }
