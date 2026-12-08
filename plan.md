@@ -24,21 +24,25 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 - [x] Store the vectors in the `review_embeddings` table of `olist.db`. Search exactly in memory: at about 41k reviews it takes milliseconds, so there's no vector index (sqlite-vec etc.)
 - [x] `search_reviews` tool: English question → matching Portuguese reviews
 - [x] Optional `filter_sql`, so Claude can combine SQL and search, e.g. "late orders from RJ with a low score"
-- [ ] Hybrid search (keywords with SQLite FTS5 + vectors), but only if step 4 shows it helps
+
+### 4. Measure search quality
+- [x] 21 English test searches with Portuguese keyword labels (`eval/retrieval/cases.json`)
+- [x] Free check run in code, no Claude calls: precision@10 and star agreement (`RetrievalEvalTest.kt`, report in `eval/retrieval/report.md`)
+- [x] Found and fixed: 260 reviews with no real text (".", "****") were indexed and filled the results for rare topics
+- [x] Baseline: **59% precision@10**, 64% precision@5, 88% star agreement. Weak on rare keyword topics (invoice: 376 matching reviews exist, only 1 in the top 10)
+- [ ] Later, optional: test questions for the full chat answers (this one calls Claude and costs money)
 
 ## Next
 
-### 4. Measure accuracy
-- [ ] Write 30–50 test questions with known correct answers
-- [ ] Retrieval check: for review questions, do the right reviews come back in the top 10?
-- [ ] A runner that asks each question and checks the result
-- [ ] Compare setups (schema only, with examples, with retries) and record the numbers in the README
+### 5. Hybrid search
+- [ ] Keyword search with SQLite FTS5, combined with search by meaning (reciprocal rank fusion)
+- [ ] Rerun the search-quality check and keep hybrid search only if the score improves
 
-### 5. MCP server
+### 6. MCP server
 - [ ] Offer the same tools (`run_sql`, `search_reviews`, `get_schema`) over MCP with Spring AI
 - [ ] Connect it to Claude Desktop / Claude Code and record a short demo
 
-### 6. Make it presentable
+### 7. Make it presentable
 - [ ] README: what it does, architecture diagram, how to run it, accuracy results
 - [ ] Demo GIF or screenshots
 - [ ] Streaming answers in the chat (show progress while Claude works)

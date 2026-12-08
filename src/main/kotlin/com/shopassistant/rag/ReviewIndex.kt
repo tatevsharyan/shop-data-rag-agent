@@ -122,6 +122,22 @@ class ReviewIndex(private val props: AppProperties, private val embedder: Embedd
                    GROUP BY review_id""",
             ).use { rs -> while (rs.next()) todo += rs.getString(1) to rs.getString(2) }
         }
+        // Texts like ".", "****" or line breaks carry no meaning but still get a vector, and that vector
+        // shows up in searches on rare topics. Skip them, and remove any stored earlier.
+        val junk = todo.filter { isJunk(it.second) }.map { it.first }.toMutableList()
+        todo.removeAll { isJunk(it.second) }
+        conn.createStatement().use { st ->
+            st.executeQuery(
+                """SELECT e.review_id, TRIM(COALESCE(MAX(r.title) || '. ', '') || COALESCE(MAX(r.message), ''))
+                   FROM review_embeddings e JOIN reviews r USING (review_id) GROUP BY e.review_id""",
+            ).use { rs -> while (rs.next()) if (isJunk(rs.getString(2) ?: "")) junk += rs.getString(1) }
+        }
+        if (junk.isNotEmpty()) {
+            conn.prepareStatement("DELETE FROM review_embeddings WHERE review_id = ?").use { del ->
+                junk.forEach { del.setString(1, it); del.addBatch() }
+                del.executeBatch()
+            }
+        }
         if (todo.isEmpty()) return
 
         log.info("Embedding {} reviews (first run only)...", todo.size)
@@ -147,6 +163,9 @@ class ReviewIndex(private val props: AppProperties, private val embedder: Embedd
         conn.autoCommit = true
         log.info("Embedded {} reviews in {} s", todo.size, (System.currentTimeMillis() - started) / 1000)
     }
+
+    /** Fewer than 2 letters: nothing to search for ("ok" and "bom" are kept). */
+    private fun isJunk(text: String) = text.count { it.isLetter() } < 2
 
     private fun connect(): Connection = DriverManager.getConnection("jdbc:sqlite:${File(props.dbPath).absolutePath}")
 

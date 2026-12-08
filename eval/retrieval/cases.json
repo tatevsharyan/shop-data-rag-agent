@@ -1,0 +1,23 @@
+[
+  {"id": "broken",          "query": "product arrived broken",                              "relevant": "quebrad|danificad|avariad|rachad|trincad|amassad|estragad|veio com defeito", "stars": "low"},
+  {"id": "late",            "query": "delivery was very late",                              "relevant": "atras|demor|fora do prazo|depois do prazo|passou do prazo",               "stars": "low"},
+  {"id": "not_received",    "query": "I never received my order",                           "relevant": "nao (recebi|chegou|foi entregue|veio)|ainda nao|nunca chegou|nao entreg",  "stars": "low"},
+  {"id": "wrong_item",      "query": "received a different product than I ordered",         "relevant": "diferente|errad|trocad|outro produto|nao era o|nao e o (que|produto)",    "stars": "low"},
+  {"id": "missing_items",   "query": "only part of my order arrived, some items were missing", "relevant": "falt|incomplet|apenas um|so (veio|chegou|recebi) um|metade|so (veio|chegou) (1|uma|um)", "stars": "low"},
+  {"id": "early",           "query": "arrived much earlier than expected",                  "relevant": "antes do prazo|antes da data|adiantad|cedo|rapid|antecedencia",           "stars": "high"},
+  {"id": "good_quality",    "query": "excellent product quality",                           "relevant": "excelente|otim|qualidade|perfeit|muito bom|maravilhos",                  "stars": "high"},
+  {"id": "poor_quality",    "query": "poor quality, cheap material",                        "relevant": "qualidade (ruim|baixa|pessima|inferior|horrivel)|baixa qualidade|fragil|material (ruim|fraco|fino)|vagabund|fraquinh|pessim", "stars": "low"},
+  {"id": "not_as_pictured", "query": "the product looks different from the photo on the website", "relevant": "foto|imagem|anuncio|anunciad|descri|site|propaganda",            "stars": null},
+  {"id": "no_reply",        "query": "the seller never answered my messages",               "relevant": "contato|respond|resposta|retorno|atend|ninguem|e-?mail|satisfacao|informad|posicionamento|nao soube|descaso",                 "stars": "low"},
+  {"id": "refund",          "query": "I want my money back",                                "relevant": "reembols|devolu|estorn|dinheiro|devolv|cancel",                          "stars": "low"},
+  {"id": "size",            "query": "the clothing size was wrong, too small",              "relevant": "tamanho|pequen|apertad|numera|grande demais|nao serv",                   "stars": null},
+  {"id": "fake",            "query": "the product is fake, not original",                   "relevant": "falsificad|original|pirat|replica|paralel",                             "stars": "low"},
+  {"id": "packaging",       "query": "well packaged, arrived safely",                       "relevant": "embalad|embalagem|protegid|intact|perfeito estado|bem acondicionad",    "stars": "high"},
+  {"id": "recommend",       "query": "I recommend this store",                              "relevant": "recomend|indico",                                                       "stars": "high"},
+  {"id": "never_again",     "query": "I will never buy from this store again",              "relevant": "nunca mais|nao compro mais|nao (vou )?comprar mais|nao compraria|nao volto a comprar|em momento algum|nao recomend|ultima vez|jamais", "stars": "low"},
+  {"id": "defective",       "query": "the product does not work",                           "relevant": "nao funciona|defeito|parou de funcionar|nao liga|com problema|nao ligou|nao funcionou", "stars": "low"},
+  {"id": "tracking",        "query": "the tracking information was never updated",          "relevant": "rastre|codigo|correio|atualiz",                                         "stars": null},
+  {"id": "invoice",         "query": "I did not receive the invoice",                       "relevant": "nota fiscal|\\bnf\\b|nota|fatura",                                         "stars": null},
+  {"id": "split_delivery",  "query": "my items came in separate deliveries",                "relevant": "separad|entregas|duas (entregas|vezes|caixas)|em partes|outra entrega|parcial|dois (pacotes|volumes)", "stars": null},
+  {"id": "good_value",      "query": "good value for the money",                            "relevant": "preco|custo.?beneficio|barat|vale (a pena|o preco)|em conta|valor",     "stars": "high"}
+]

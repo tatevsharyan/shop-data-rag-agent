@@ -73,7 +73,7 @@ sequenceDiagram
 ### Review search (the retrieval part)
 
 - **Model:** [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (384 dimensions), quantized to int8 and run in the JVM with ONNX Runtime and the Hugging Face tokenizer (`Embedder.kt`). It's multilingual, so English questions match Portuguese reviews. It runs locally, so review text never leaves the machine for indexing.
-- **Indexing:** on first start, the app embeds the 42,380 reviews that have text. This takes about 3.5 minutes on a laptop. The vectors are stored in the `review_embeddings` table of the same `olist.db` file, so this happens only once.
+- **Indexing:** on first start, the app embeds the 42,120 reviews that have text (reviews with no real text, like "." or "****", are skipped). This takes about 3.5 minutes on a laptop. The vectors are stored in the `review_embeddings` table of the same `olist.db` file, so this happens only once.
 - **Search:** at startup all vectors are loaded into one float array (about 65 MB). A search embeds the question and computes the cosine similarity with every review, which takes about 30 ms. At this size an exact search is fast enough, so an approximate index (HNSW, sqlite-vec, a vector database) would only add complexity.
 - **Combining with SQL:** `filter_sql` runs through the same read-only SQL runner, and the search then ranks only the review ids it returns.
 
@@ -87,6 +87,30 @@ sequenceDiagram
 ### Why two tools and not only vector search?
 
 Most of this data is structured: prices, dates, scores, states. Questions like "top categories by sales in 2017" need exact aggregation, which SQL does well and vector search can't do. Review texts are the exception: finding "complaints about broken items" needs search by meaning, because people use many different words for it. Claude chooses the tool for each part of the question, and `filter_sql` lets the two work together.
+
+## Evaluation
+
+The review search is measured by a free check that doesn't call Claude (`RetrievalEvalTest.kt`):
+
+- **21 English test searches** (`eval/retrieval/cases.json`), each with the Portuguese words a matching review would contain, e.g. *quebrado, danificado, rachado…* for "product arrived broken".
+- **Precision@10:** the share of the top 10 results that contain one of those words.
+- **Star agreement:** complaint searches should return mostly 1–2★ reviews, and praise searches 4–5★.
+
+| Metric | Score |
+|---|---|
+| Precision@10 | **59%** |
+| Precision@5 | 64% |
+| Star agreement@10 | 88% |
+
+Common topics (late delivery, refunds, product quality) score 80–100%. Rare topics with a clear keyword score low: 376 reviews mention *"nota fiscal"* (invoice), but only 1 reaches the top 10 for "I did not receive the invoice". Search by meaning drifts toward the most common complaint, "I didn't receive my order". Hybrid search is the next step, to address this.
+
+The check also found a data bug: 260 reviews with no real text (".", "****", empty lines) had been embedded and showed up in the results for rare topics. They're now excluded.
+
+The keyword labels are approximate, so the full report (`eval/retrieval/report.md`) lists the top 10 for every search, marking each result as relevant or not.
+
+```bash
+mvn test -Dgroups=eval -Dsurefire.excludedGroups=   # about 10 seconds
+```
 
 ## Safety
 
@@ -113,7 +137,7 @@ The data is the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/data
 | `sellers` | 3,095 | city and state |
 | `payments` | 103,886 | payment type, installments, value |
 | `reviews` | 99,224 | score from 1 to 5, plus a title and message in Portuguese |
-| `review_embeddings` | 42,380 | one vector per review with text (created by the app) |
+| `review_embeddings` | 42,120 | one vector per review with text (created by the app) |
 
 `scripts/build_db.sql` turns the raw CSVs into a clean database. It renames columns to clear names (and fixes typos like `lenght`), sets real types, turns empty strings into `NULL`, translates product categories to English, and adds indexes. The map coordinates table (1M rows) is left out because it doesn't help answer questions.
 
@@ -194,7 +218,11 @@ src/main/kotlin/com/shopassistant/
   web/SearchController.kt       GET /api/search
 src/main/resources/static/
   index.html                    chat page
-src/test/kotlin/…/SqlRunnerTest.kt
+src/test/kotlin/…/SqlRunnerTest.kt        SQL safety tests
+src/test/kotlin/…/eval/RetrievalEvalTest.kt  review search evaluation
+eval/retrieval/
+  cases.json                    test searches and relevance keywords
+  report.md                     latest results
 ```
 
 ## Roadmap
@@ -204,8 +232,8 @@ See [plan.md](plan.md) for details.
 - [x] Clean SQLite database from the Olist CSV files
 - [x] Web chat: question → SQL → answer, with self-correction and safety checks
 - [x] Search reviews by meaning: local multilingual embeddings, a `search_reviews` tool, and SQL filters
-- [ ] **Accuracy evaluation**: test questions with known answers, plus a retrieval check for the review search
-- [ ] Hybrid search (keywords + vectors), but only if the evaluation shows it helps
+- [x] Search quality evaluation: 59% precision@10, with a data bug found and fixed
+- [ ] **Hybrid search** (keywords + vectors) to fix rare-topic searches, measured with the same evaluation
 - [ ] **MCP server**: the same tools available to Claude Desktop and Claude Code
 - [ ] Streaming answers, Docker setup, demo GIF
 
