@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Assistant</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #fff; --text: #1d1d1b; --muted: #6b6b66; --border: #e4e4df;
+    --accent: #2f5d50; --accent-soft: #e6efec; --error: #a33a2c; --code: #f2f2ee;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  .app { max-width: 860px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; padding: 0 16px; }
+  header { padding: 24px 0 12px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+  #messages { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 12px 0 24px; }
+  .msg { padding: 12px 16px; border-radius: 10px; max-width: 100%; }
+  .user { align-self: flex-end; background: var(--accent); color: #fff; max-width: 80%; }
+  .bot { background: var(--panel); border: 1px solid var(--border); }
+  .bot.error { border-color: var(--error); color: var(--error); }
+  .bot p { margin: 0 0 8px; } .bot p:last-child { margin-bottom: 0; }
+  .bot ul, .bot ol { margin: 4px 0 8px; padding-left: 22px; }
+  .meta { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  details { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+  summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+  .step { margin-top: 10px; }
+  pre { background: var(--code); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12.5px; margin: 6px 0; white-space: pre-wrap; }
+  .step-error { color: var(--error); font-size: 13px; }
+  .table-wrap { overflow-x: auto; max-height: 260px; border: 1px solid var(--border); border-radius: 6px; }
+  table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+  th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { background: var(--code); position: sticky; top: 0; }
+  .bot .table-wrap { margin: 6px 0 10px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .examples button { border: 1px solid var(--border); background: var(--panel); border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .examples button:hover { border-color: var(--accent); }
+  form { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0 20px; display: flex; gap: 8px; }
+  textarea { flex: 1; resize: none; font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; min-height: 46px; }
+  textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  form button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 18px; font: inherit; cursor: pointer; }
+  form button:disabled { opacity: .5; cursor: default; }
+  .thinking { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Shop Assistant</h1>
+    <p>Ask about orders, products, sellers and customer reviews (Olist store, 2016–2018). Answers come from SQL queries on the shop database.</p>
+    <div class="examples" id="examples"></div>
+  </header>
+  <div id="messages"></div>
+  <form id="form">
+    <textarea id="input" placeholder="Ask a question…" rows="1"></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+</div>
+
+<script>
+const EXAMPLES = [
+  "What were the top 5 product categories by sales in 2017?",
+  "How does late delivery affect review scores?",
+  "Which states have the most customers?",
+  "What do customers complain about most in 1-star reviews?",
+];
+const history = [];
+const messagesEl = document.getElementById("messages");
+const form = document.getElementById("form");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+
+for (const q of EXAMPLES) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = q;
+  b.onclick = () => { input.value = q; form.requestSubmit(); };
+  document.getElementById("examples").appendChild(b);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+// Small Markdown subset: paragraphs, bullet/numbered lists, **bold**, *italic*, `code`.
+function renderMarkdown(text) {
+  const inline = s => escapeHtml(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|\W)\*(.+?)\*(?=\W|$)/g, "$1<em>$2</em>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+  const out = []; let list = null; let table = [];
+  const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+  const flushTable = () => {
+    if (!table.length) return;
+    const rows = table.filter(l => !/^\s*\|?[\s:|-]+\|?\s*$/.test(l)).map(cells);
+    const [head, ...body] = rows;
+    out.push(`<div class="table-wrap"><table><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>` +
+      body.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join("")}</tr>`).join("") + `</tbody></table></div>`);
+    table = [];
+  };
+  for (const line of text.split("\n")) {
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      if (list) { out.push(`</${list}>`); list = null; }
+      table.push(line); continue;
+    }
+    flushTable();
+    const bullet = line.match(/^\s*[-*]\s+(.*)/), num = line.match(/^\s*\d+[.)]\s+(.*)/);
+    const type = bullet ? "ul" : num ? "ol" : null;
+    if (type) {
+      if (list !== type) { if (list) out.push(`</${list}>`); out.push(`<${type}>`); list = type; }
+      out.push(`<li>${inline((bullet || num)[1])}</li>`);
+    } else {
+      if (list) { out.push(`</${list}>`); list = null; }
+      if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+    }
+  }
+  flushTable();
+  if (list) out.push(`</${list}>`);
+  return out.join("");
+}
+
+function renderTable(columns, rows) {
+  const shown = rows.slice(0, 50);
+  const head = columns.map(c => `<th>${escapeHtml(c)}</th>`).join("");
+  const body = shown.map(r => `<tr>${r.map(v => `<td>${v === null ? "<em>null</em>" : escapeHtml(v)}</td>`).join("")}</tr>`).join("");
+  return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+function renderSteps(steps) {
+  if (!steps.length) return "";
+  const items = steps.map((s, i) => {
+    let html = `<div class="step"><strong>Query ${i + 1}</strong><pre>${escapeHtml(s.sql.trim())}</pre>`;
+    if (s.error) html += `<div class="step-error">Error: ${escapeHtml(s.error)} (Claude fixed the query and tried again)</div>`;
+    else {
+      html += renderTable(s.columns, s.rows);
+      const notes = [];
+      if (s.rows.length > 50) notes.push(`showing 50 of ${s.rows.length} rows`);
+      if (s.truncated) notes.push("result was cut at the row limit");
+      if (notes.length) html += `<div class="note">${notes.join(", ")}</div>`;
+    }
+    return html + "</div>";
+  }).join("");
+  return `<details><summary>Show ${steps.length} SQL ${steps.length === 1 ? "query" : "queries"}</summary>${items}</details>`;
+}
+
+function addMessage(cls, html) {
+  const div = document.createElement("div");
+  div.className = `msg ${cls}`;
+  div.innerHTML = html;
+  messagesEl.appendChild(div);
+  div.scrollIntoView({behavior: "smooth", block: "end"});
+  return div;
+}
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const question = input.value.trim();
+  if (!question) return;
+  input.value = ""; sendBtn.disabled = true;
+  addMessage("user", escapeHtml(question));
+  const pending = addMessage("bot thinking", "Looking at the data…");
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({question, history}),
+    });
+    if (!res.ok) throw new Error(`Server error ${res.status}`);
+    const data = await res.json();
+    pending.className = "msg bot";
+    const cost = `${(data.durationMs / 1000).toFixed(1)} s · ${data.inputTokens.toLocaleString()} input tokens (${data.cachedTokens.toLocaleString()} cached) · ${data.outputTokens.toLocaleString()} output tokens`;
+    pending.innerHTML = renderMarkdown(data.answer) + renderSteps(data.steps) + `<div class="meta">${cost}</div>`;
+    history.push({role: "user", text: question}, {role: "assistant", text: data.answer});
+  } catch (err) {
+    pending.className = "msg bot error";
+    pending.textContent = `Something went wrong: ${err.message}`;
+  } finally {
+    sendBtn.disabled = false; input.focus();
+  }
+});
+
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+});
+</script>
+</body>
+</html>

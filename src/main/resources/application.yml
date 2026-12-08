@@ -1,0 +1,9 @@
+shop-assistant:
+  db-path: data/olist.db
+  model: claude-opus-5-5
+  max-rows: 200          # rows returned to Claude per query
+  query-timeout-seconds: 10
+  max-tool-calls: 8      # per question
+
+server:
+  port: 8080
