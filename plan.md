@@ -19,15 +19,18 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 - [x] Safety: read-only connection, a single `SELECT` only, a row limit and a timeout (`SqlRunnerTest.kt`)
 - [x] Chat page that shows the answer, the SQL that ran, the result tables, time and tokens
 
-## Next
-
 ### 3. Search reviews by meaning (the RAG part)
-- [ ] Turn review texts into embeddings and store them in SQLite (sqlite-vec)
-- [ ] Add a `search_reviews` tool, so Claude can find "complaints about broken items" without guessing Portuguese keywords
-- [ ] Let Claude combine both tools, e.g. "What do customers in São Paulo complain about in late orders?"
+- [x] Embed review texts locally with multilingual-e5-small (ONNX Runtime in the JVM, no extra API key)
+- [x] Store the vectors in the `review_embeddings` table of `olist.db`. Search exactly in memory: at about 41k reviews it takes milliseconds, so there's no vector index (sqlite-vec etc.)
+- [x] `search_reviews` tool: English question → matching Portuguese reviews
+- [x] Optional `filter_sql`, so Claude can combine SQL and search, e.g. "late orders from RJ with a low score"
+- [ ] Hybrid search (keywords with SQLite FTS5 + vectors), but only if step 4 shows it helps
+
+## Next
 
 ### 4. Measure accuracy
 - [ ] Write 30–50 test questions with known correct answers
+- [ ] Retrieval check: for review questions, do the right reviews come back in the top 10?
 - [ ] A runner that asks each question and checks the result
 - [ ] Compare setups (schema only, with examples, with retries) and record the numbers in the README
 

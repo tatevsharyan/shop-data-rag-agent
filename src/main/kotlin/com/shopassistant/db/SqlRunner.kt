@@ -36,12 +36,12 @@ class SqlRunner(private val props: AppProperties) {
 
     fun connection(): Connection = dataSource.connection
 
-    fun run(sql: String): QueryResult {
+    fun run(sql: String, maxRows: Int = props.maxRows): QueryResult {
         val statement = validate(sql)
         connection().use { conn ->
             conn.createStatement().use { st ->
                 st.queryTimeout = props.queryTimeoutSeconds
-                st.maxRows = props.maxRows + 1 // one extra row tells us the result was cut off
+                st.maxRows = maxRows + 1 // one extra row tells us the result was cut off
                 st.executeQuery(statement).use { rs ->
                     val meta = rs.metaData
                     val columns = (1..meta.columnCount).map { meta.getColumnLabel(it) }
@@ -49,8 +49,8 @@ class SqlRunner(private val props: AppProperties) {
                     while (rs.next()) {
                         rows += (1..meta.columnCount).map { rs.getObject(it) }
                     }
-                    val truncated = rows.size > props.maxRows
-                    return QueryResult(columns, rows.take(props.maxRows), truncated)
+                    val truncated = rows.size > maxRows
+                    return QueryResult(columns, rows.take(maxRows), truncated)
                 }
             }
         }

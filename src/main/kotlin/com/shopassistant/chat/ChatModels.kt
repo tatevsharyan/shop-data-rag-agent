@@ -5,9 +5,11 @@ data class ChatTurn(val role: String, val text: String)
 
 data class ChatRequest(val question: String, val history: List<ChatTurn> = emptyList())
 
-/** One SQL query Claude ran while answering, shown in the UI. */
-data class QueryStep(
-    val sql: String,
+/** One tool call Claude made while answering, shown in the UI. */
+data class ToolStep(
+    val tool: String,                    // run_sql or search_reviews
+    val sql: String? = null,             // run_sql: the query; search_reviews: the optional filter
+    val searchQuery: String? = null,     // search_reviews: what to look for
     val columns: List<String> = emptyList(),
     val rows: List<List<Any?>> = emptyList(),
     val truncated: Boolean = false,
@@ -16,7 +18,7 @@ data class QueryStep(
 
 data class ChatResponse(
     val answer: String,
-    val steps: List<QueryStep>,
+    val steps: List<ToolStep>,
     val inputTokens: Long,
     val outputTokens: Long,
     val cachedTokens: Long,

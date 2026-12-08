@@ -4,3 +4,4 @@ target/
 data/raw/
 data/*.db
 .env
+models/

@@ -12,7 +12,7 @@ import java.sql.SQLException
 class SqlRunnerTest {
 
     private val runner = SqlRunner(
-        AppProperties(dbPath = "data/olist.db", model = "unused", maxRows = 5, queryTimeoutSeconds = 5, maxToolCalls = 1),
+        AppProperties(dbPath = "data/olist.db", embeddingModelPath = "unused", model = "unused", maxRows = 5, queryTimeoutSeconds = 5, maxToolCalls = 1),
     )
 
     @Test

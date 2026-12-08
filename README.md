@@ -2,7 +2,7 @@
 
 Ask questions about an online shop's data in plain language and get answers backed by real queries.
 
-The assistant uses Claude to turn a question into SQL, runs the SQL on a local SQLite database of about 100k real orders and reviews, and answers from the results. Every answer shows the queries it ran and the rows it got back, so you can check it.
+The assistant uses Claude with two tools: **SQL** for exact numbers, and **search by meaning** over customer reviews. It works on a local SQLite database of about 100k real orders and reviews. Every answer shows the queries and searches it ran and what came back, so you can check it.
 
 <p align="center">
   <img src="docs/screenshot.png" alt="Chat answering 'What were the top 5 product categories by sales in 2017?' with a table, and the SQL query and result rows below it" width="700">
@@ -11,12 +11,28 @@ The assistant uses Claude to turn a question into SQL, runs the SQL on a local S
 ## Features
 
 - **Plain-language questions** over a relational database (7 tables, about 500k rows)
-- **An agent loop written by hand** with the official Anthropic Java SDK: Claude decides which queries to run, reads the results, and runs more if it needs them
+- **Search by meaning across languages:** ask in English and find matching reviews written in Portuguese, using embeddings computed locally (no extra API)
+- **SQL and search combined:** Claude can limit a review search with SQL, e.g. "reviews of *late* orders from *Rio de Janeiro*"
+- **An agent loop written by hand** with the official Anthropic Java SDK: Claude decides which tools to call, reads the results, and calls more if it needs them
 - **Self-correction:** when a query fails, Claude gets the error message and fixes the query
-- **Answers you can check:** the UI shows every SQL query with its result table
+- **Answers you can check:** the UI shows every SQL query and review search with its results
 - **Safe by design:** model-written SQL can't change the data (see [Safety](#safety))
 - **Prompt caching:** the schema and instructions are cached between calls, so repeat requests cost less
 - **Cost display:** time and tokens are shown for each answer
+
+## Example
+
+> **Q:** What do customers in Rio de Janeiro say about late deliveries?
+
+Claude makes 3 tool calls:
+
+1. `run_sql`: in RJ, **13.5%** of delivered orders arrive late. Late orders average **2.13 stars**, against **4.24** for on-time orders.
+2. `search_reviews("delivery was very late, product did not arrive on time")` limited by `filter_sql` to reviews of late RJ orders
+3. `search_reviews("no response from the store about my late order, want to cancel and get refund")` with the same filter
+
+It then answers with the themes it found, quoting reviews with English translations. The themes are the long wait itself, reviews written before the item arrived, no reply from the store, refund requests, and customers who forgive the delay when the product is fine. It notes that the quotes are examples, not counts.
+
+*Time: about 22 s. Tokens: about 7k input (5k cached) and 1.9k output.*
 
 ## How it works
 
@@ -26,27 +42,51 @@ sequenceDiagram
     participant A as Spring Boot app
     participant C as Claude
     participant D as SQLite (read-only)
+    participant V as Review vectors (in memory)
 
     U->>A: question
-    A->>C: question + schema + run_sql tool
+    A->>C: question + schema + tools
     loop until Claude has the answer
-        C->>A: run_sql(SELECT ...)
-        A->>D: run query (read-only, row limit, timeout)
-        D-->>A: rows, or an error
+        alt exact numbers
+            C->>A: run_sql(SELECT ...)
+            A->>D: run query (read-only, row limit, timeout)
+            D-->>A: rows, or an error
+        else what customers say
+            C->>A: search_reviews(query, filter_sql?)
+            A->>D: optional filter → allowed review ids
+            A->>V: embed query, find the closest reviews
+            V-->>A: best matches
+        end
         A->>C: result as JSON
     end
     C-->>A: final answer
-    A-->>U: answer + the SQL and results used
+    A-->>U: answer + every query and search used
 ```
 
-1. **Schema in the prompt.** At startup the app reads each table's `CREATE` statement from SQLite, including column comments such as `-- in BRL` or `-- 1 to 5`, and adds row counts. Together with instructions about the data (dates, currency, how to count unique customers, reviews in Portuguese), this forms the system prompt. It doesn't change, so it's cached.
-2. **One tool: `run_sql`.** Claude can only see the data through this tool. The tool uses strict JSON schema validation.
-3. **The loop** (`ChatService.kt`): send the question, run every `run_sql` call Claude makes, return the results (or the error), and repeat until Claude answers. A limit on tool calls per question stops runaway loops.
+1. **Schema in the prompt.** At startup the app reads each table's `CREATE` statement from SQLite, including column comments such as `-- in BRL` or `-- 1 to 5`, and adds row counts. Together with instructions about the data (dates, currency, how to count unique customers, reviews in Portuguese, when to use which tool), this forms the system prompt. It doesn't change, so it's cached.
+2. **Two tools** (`Tools.kt`), both with strict JSON schema validation:
+   - `run_sql(sql)`: one read-only `SELECT`. Use it for counts, sums, rankings and other exact facts.
+   - `search_reviews(query, filter_sql?, limit?)`: reviews closest in meaning to the query. `filter_sql` is a `SELECT` that returns `review_id`s, so the search only looks at those reviews.
+3. **The loop** (`ChatService.kt`): send the question, run every tool call Claude makes, return the results (or the error), and repeat until Claude answers. A limit on tool calls per question stops runaway loops.
 4. **Conversation:** the browser sends earlier questions and answers back, so follow-up questions work.
 
-### Why text-to-SQL and not only vector search?
+### Review search (the retrieval part)
 
-Most of this data is structured: prices, dates, scores, states. Questions like "top categories by sales in 2017" need exact aggregation, which SQL does well and vector search can't do. Review texts are the exception, since they need search by meaning. That's the next step (see [Roadmap](#roadmap)): Claude will get a second tool, `search_reviews`, and choose which tool fits each question.
+- **Model:** [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (384 dimensions), quantized to int8 and run in the JVM with ONNX Runtime and the Hugging Face tokenizer (`Embedder.kt`). It's multilingual, so English questions match Portuguese reviews. It runs locally, so review text never leaves the machine for indexing.
+- **Indexing:** on first start, the app embeds the 42,380 reviews that have text. This takes about 3.5 minutes on a laptop. The vectors are stored in the `review_embeddings` table of the same `olist.db` file, so this happens only once.
+- **Search:** at startup all vectors are loaded into one float array (about 65 MB). A search embeds the question and computes the cosine similarity with every review, which takes about 30 ms. At this size an exact search is fast enough, so an approximate index (HNSW, sqlite-vec, a vector database) would only add complexity.
+- **Combining with SQL:** `filter_sql` runs through the same read-only SQL runner, and the search then ranks only the review ids it returns.
+
+| English search | Top match (Portuguese) | Meaning |
+|---|---|---|
+| product arrived broken | "Produto veio quebrado" | The product came broken |
+| delivery was very late | "Tive atraso na entrega" | My delivery was late |
+| received a different product than I ordered | "Produto enviado diferente do solicitado" | A different product was sent than the one ordered |
+| great quality, fast shipping | "Produto excelente e entrega super rápida" | Excellent product and super fast delivery |
+
+### Why two tools and not only vector search?
+
+Most of this data is structured: prices, dates, scores, states. Questions like "top categories by sales in 2017" need exact aggregation, which SQL does well and vector search can't do. Review texts are the exception: finding "complaints about broken items" needs search by meaning, because people use many different words for it. Claude chooses the tool for each part of the question, and `filter_sql` lets the two work together.
 
 ## Safety
 
@@ -56,9 +96,9 @@ The model writes the SQL, so the app treats it as untrusted input. There are thr
 |---|---|
 | The SQLite connection is opened **read-only** | Any write, even one hidden inside a `WITH` query |
 | Only **one** `SELECT` / `WITH` statement is accepted | Chained statements like `SELECT 1; DROP TABLE ...` |
-| **Row limit** (200) and **query timeout** (10 s) | Huge results and slow queries |
+| **Row limit** (200, or 100k for search filters) and **query timeout** (10 s) | Huge results and slow queries |
 
-`SqlRunnerTest.kt` covers these cases.
+`SqlRunnerTest.kt` covers these cases. `filter_sql` goes through the same checks.
 
 ## Data
 
@@ -72,7 +112,8 @@ The data is the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/data
 | `products` | 32,951 | category (English and Portuguese), size and weight |
 | `sellers` | 3,095 | city and state |
 | `payments` | 103,886 | payment type, installments, value |
-| `reviews` | 99,224 | score from 1 to 5, plus a title and message in Portuguese (40,968 have text) |
+| `reviews` | 99,224 | score from 1 to 5, plus a title and message in Portuguese |
+| `review_embeddings` | 42,380 | one vector per review with text (created by the app) |
 
 `scripts/build_db.sql` turns the raw CSVs into a clean database. It renames columns to clear names (and fixes typos like `lenght`), sets real types, turns empty strings into `NULL`, translates product categories to English, and adds indexes. The map coordinates table (1M rows) is left out because it doesn't help answer questions.
 
@@ -81,6 +122,7 @@ The data is the [Olist Brazilian E-Commerce dataset](https://www.kaggle.com/data
 - **Kotlin 2** and **Spring Boot 4** (Java 21)
 - **Anthropic Java SDK**, using **Claude Opus 5.5** with tool use, prompt caching and server-side refusal fallback
 - **SQLite** through `sqlite-jdbc`
+- **ONNX Runtime** and **DJL Hugging Face tokenizers** for local embeddings (multilingual-e5-small)
 - A plain HTML/JS chat page, with no frontend build step
 - **JUnit 5** for tests
 
@@ -96,7 +138,10 @@ unzip archive.zip -d data/raw
 # 2. Build the database (takes a few seconds)
 scripts/build_db.sh
 
-# 3. Run
+# 3. Download the embedding model (about 130 MB)
+scripts/download_model.sh
+
+# 4. Run. The first start embeds all reviews (about 3.5 minutes); later starts take seconds.
 export ANTHROPIC_API_KEY=your-key
 mvn spring-boot:run
 ```
@@ -114,29 +159,39 @@ Run the tests with `mvn test`.
 | `shop-assistant.model` | `claude-opus-5-5` | Claude model |
 | `shop-assistant.max-rows` | `200` | rows returned to Claude per query |
 | `shop-assistant.query-timeout-seconds` | `10` | query timeout |
-| `shop-assistant.max-tool-calls` | `8` | maximum queries per question |
+| `shop-assistant.max-tool-calls` | `8` | maximum tool calls per question |
+| `shop-assistant.embedding-model-path` | `models/multilingual-e5-small` | where the embedding model is |
 
 ### API
 
 ```bash
+# Ask a question (Claude + tools)
 curl -X POST localhost:8080/api/chat \
   -H 'Content-Type: application/json' \
   -d '{"question": "Which states have the most customers?"}'
+
+# Search reviews directly (no Claude, free)
+curl -G localhost:8080/api/search --data-urlencode "q=product arrived broken" -d limit=5
 ```
 
-The response contains `answer`, `steps` (each SQL query with its columns and rows, or an error), and the token counts and time.
+The `/api/chat` response contains `answer`, `steps` (each tool call with its input and results, or an error), and the token counts and time.
 
 ## Project structure
 
 ```
 scripts/
   build_db.sh, build_db.sql     CSV files → data/olist.db
+  download_model.sh             embedding model → models/
 src/main/kotlin/com/shopassistant/
-  chat/ChatService.kt           agent loop: Claude ↔ run_sql
+  chat/ChatService.kt           agent loop: Claude ↔ tools
+  chat/Tools.kt                 run_sql and search_reviews
   chat/Prompts.kt               system prompt
   db/SqlRunner.kt               read-only query runner with limits
   db/SchemaService.kt           schema description for the prompt
+  rag/Embedder.kt               text → vector (ONNX, local)
+  rag/ReviewIndex.kt            builds, stores and searches review vectors
   web/ChatController.kt         POST /api/chat
+  web/SearchController.kt       GET /api/search
 src/main/resources/static/
   index.html                    chat page
 src/test/kotlin/…/SqlRunnerTest.kt
@@ -148,11 +203,12 @@ See [plan.md](plan.md) for details.
 
 - [x] Clean SQLite database from the Olist CSV files
 - [x] Web chat: question → SQL → answer, with self-correction and safety checks
-- [ ] **Search reviews by meaning**: embeddings stored in SQLite (sqlite-vec) and a `search_reviews` tool, so Claude can combine SQL with semantic search
-- [ ] **Accuracy evaluation**: a set of test questions with known answers, with results for different setups
+- [x] Search reviews by meaning: local multilingual embeddings, a `search_reviews` tool, and SQL filters
+- [ ] **Accuracy evaluation**: test questions with known answers, plus a retrieval check for the review search
+- [ ] Hybrid search (keywords + vectors), but only if the evaluation shows it helps
 - [ ] **MCP server**: the same tools available to Claude Desktop and Claude Code
 - [ ] Streaming answers, Docker setup, demo GIF
 
 ## License
 
-The code is released under the MIT license. The Olist dataset is licensed separately under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and isn't included in this repository.
+The code is released under the MIT license. The Olist dataset is licensed separately under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and isn't included in this repository. The multilingual-e5-small model is MIT-licensed and downloaded separately.
