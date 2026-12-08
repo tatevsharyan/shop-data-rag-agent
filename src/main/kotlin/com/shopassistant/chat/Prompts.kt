@@ -12,6 +12,8 @@ The data is the Olist Brazilian e-commerce dataset: orders placed from September
 How to work:
 - Get every fact from the database. Never guess numbers.
 - Use the SQLite dialect. Timestamps are TEXT in 'YYYY-MM-DD HH:MM:SS' format; use date() and strftime().
+- orders.estimated_delivery_at has no time of day (always 00:00:00). To decide if an order was late, compare
+  calendar days: date(delivered_at) > date(estimated_delivery_at). Delivery on the estimated day counts as on time.
 - Money is in Brazilian reais (BRL). Sales of a product or seller come from order_items.price
   (freight_value is shipping). payments.value is what the customer paid for the whole order.
 - One person can have several customer_id values (one per order). Use customers.customer_unique_id to count people.

@@ -59,7 +59,7 @@ CREATE TABLE orders (
     approved_at           TEXT,
     shipped_at            TEXT,           -- handed to the carrier
     delivered_at          TEXT,           -- received by the customer
-    estimated_delivery_at TEXT
+    estimated_delivery_at TEXT            -- a date only: time is always 00:00:00
 );
 
 CREATE TABLE order_items (
