@@ -30,7 +30,7 @@ class ChatController(private val chatService: ChatService) {
 
     /**
      * Same answer as server-sent events, so the page can show progress:
-     * `text` (a piece of Claude's text), `step` (a finished tool call), then `done` (the full response) or `error`.
+     * `thinking` (a piece of Claude's thinking summary), `text` (a piece of Claude's text), `step` (a finished tool call), then `done` (the full response) or `error`.
      */
     @PostMapping("/chat/stream")
     fun chatStream(@RequestBody request: ChatRequest): SseEmitter {
@@ -40,6 +40,7 @@ class ChatController(private val chatService: ChatService) {
             try {
                 val response = chatService.ask(request, object : ChatListener {
                     override fun onText(delta: String) = emitter.send(SseEmitter.event().name("text").data(mapOf("text" to delta)))
+                    override fun onThinking(delta: String) = emitter.send(SseEmitter.event().name("thinking").data(mapOf("text" to delta)))
                     override fun onStep(step: ToolStep) = emitter.send(SseEmitter.event().name("step").data(step))
                 })
                 emitter.send(SseEmitter.event().name("done").data(response))

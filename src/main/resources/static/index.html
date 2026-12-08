@@ -45,6 +45,7 @@
   form button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 18px; font: inherit; cursor: pointer; }
   form button:disabled { opacity: .5; cursor: default; }
   .thinking { color: var(--muted); font-style: italic; }
+  .reasoning { font-size: 13px; color: var(--muted); font-style: italic; white-space: pre-wrap; max-height: 9em; overflow-y: auto; border-left: 2px solid var(--border, #ddd); padding-left: 8px; margin: 6px 0; }
   .progress { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 </style>
 </head>
@@ -207,11 +208,13 @@ form.addEventListener("submit", async e => {
   addMessage("user", escapeHtml(question));
   const pending = addMessage("bot", "");
   const progress = [];
-  let draft = "";
+  let draft = "", thinking = "";
   const showLive = () => {
     const lines = progress.map(l => `<div class="progress">${l}</div>`).join("");
-    const body = draft ? renderMarkdown(draft) : `<div class="thinking">${progress.length ? "Thinking about the results…" : "Looking at the data…"}</div>`;
-    pending.innerHTML = lines + body;
+    const status = `<div class="thinking">${progress.length ? "Thinking about the results…" : "Looking at the data…"}</div>`;
+    const reasoning = thinking ? `<div class="reasoning">${escapeHtml(thinking)}</div>` : "";
+    pending.innerHTML = lines + (draft ? renderMarkdown(draft) : reasoning + status);
+    const r = pending.querySelector(".reasoning"); if (r) r.scrollTop = r.scrollHeight;
   };
   showLive();
   try {
@@ -223,8 +226,9 @@ form.addEventListener("submit", async e => {
     if (!res.ok) throw new Error(`Server error ${res.status}`);
     let finished = false;
     await readEvents(res, (name, data) => {
-      if (name === "text") { draft += data.text; showLive(); }
-      else if (name === "step") { progress.push(progressLine(data)); draft = ""; showLive(); } // text before a tool call is not the answer
+      if (name === "thinking") { thinking += data.text; showLive(); }
+      else if (name === "text") { draft += data.text; showLive(); }
+      else if (name === "step") { progress.push(progressLine(data)); draft = ""; thinking = ""; showLive(); } // text before a tool call is not the answer
       else if (name === "error") throw new Error(data.message);
       else if (name === "done") {
         finished = true;

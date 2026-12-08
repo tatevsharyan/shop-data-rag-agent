@@ -8,12 +8,15 @@ import com.anthropic.models.beta.messages.BetaContentBlockParam
 import com.anthropic.models.beta.messages.BetaMessage
 import com.anthropic.models.beta.messages.BetaMessageParam
 import com.anthropic.models.beta.messages.BetaOutputConfig
+import com.anthropic.models.beta.messages.BetaRawMessageStreamEvent
 import com.anthropic.models.beta.messages.BetaStopReason
 import com.anthropic.models.beta.messages.BetaTextBlockParam
+import com.anthropic.models.beta.messages.BetaThinkingConfigAdaptive
 import com.anthropic.models.beta.messages.BetaToolResultBlockParam
 import com.anthropic.models.beta.messages.MessageCreateParams
 import com.shopassistant.AppProperties
 import com.shopassistant.db.SchemaService
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Service
 
@@ -21,6 +24,9 @@ import org.springframework.stereotype.Service
 interface ChatListener {
     /** A piece of text from Claude as it is written. Text written before a tool call is a preamble, not the answer. */
     fun onText(delta: String) {}
+
+    /** A piece of the summary of Claude's thinking, as it is written. */
+    fun onThinking(delta: String) {}
 
     /** A tool call has finished. */
     fun onStep(step: ToolStep) {}
@@ -39,6 +45,8 @@ class ChatService(
     private val props: AppProperties,
     schema: SchemaService,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     // Same text on every request, so Claude can cache it (schema + instructions).
     private val systemPrompt = BetaTextBlockParam.builder()
         .text(Prompts.system(schema.description, props.maxRows))
@@ -57,6 +65,8 @@ class ChatService(
             .maxTokens(16_000L)
             .systemOfBetaTextBlockParams(listOf(systemPrompt))
             .apply { tools.definitions.forEach { addTool(it) } }
+            // Summarized thinking streams while Claude reasons, so the page can show what it is doing.
+            .thinking(BetaThinkingConfigAdaptive.builder().display(BetaThinkingConfigAdaptive.Display.SUMMARIZED).build())
             .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.MEDIUM).build())
             // If a safety check declines the request, the API retries it on a fallback model.
             .fallbacksDefault()
@@ -123,13 +133,45 @@ class ChatService(
      */
     private fun streamOnce(params: MessageCreateParams, listener: ChatListener): BetaMessage {
         val accumulator = BetaMessageAccumulator.create()
+        val started = System.currentTimeMillis()
         client.beta().messages().createStreaming(params).use { stream ->
             stream.stream().forEach { event ->
+                // Timing of each stream event, to see when text arrives (enable with DEBUG logging for this class).
+                if (log.isDebugEnabled) log.debug("stream +{} ms {}", System.currentTimeMillis() - started, describe(event))
                 accumulator.accumulate(event)
-                event.contentBlockDelta().flatMap { it.delta().text() }.ifPresent { listener.onText(it.text()) }
+                event.contentBlockDelta().ifPresent { block ->
+                    val delta = block.delta()
+                    delta.text().ifPresent { listener.onText(it.text()) }
+                    delta.thinking().ifPresent { if (it.thinking().isNotEmpty()) listener.onThinking(it.thinking()) }
+                }
             }
         }
         return accumulator.message()
+    }
+
+    private fun describe(e: BetaRawMessageStreamEvent): String = when {
+        e.messageStart().isPresent -> "message_start"
+        e.contentBlockStart().isPresent -> "block_start " + e.contentBlockStart().get().contentBlock().let {
+            when {
+                it.text().isPresent -> "text"
+                it.thinking().isPresent -> "thinking"
+                it.toolUse().isPresent -> "tool_use"
+                else -> "other"
+            }
+        }
+        e.contentBlockDelta().isPresent -> "delta " + e.contentBlockDelta().get().delta().let {
+            when {
+                it.text().isPresent -> "text (${it.text().get().text().length} chars)"
+                it.thinking().isPresent -> "thinking"
+                it.inputJson().isPresent -> "tool input"
+                it.signature().isPresent -> "signature"
+                else -> "other"
+            }
+        }
+        e.contentBlockStop().isPresent -> "block_stop"
+        e.messageDelta().isPresent -> "message_delta"
+        e.messageStop().isPresent -> "message_stop"
+        else -> "other"
     }
 
     private fun finish(

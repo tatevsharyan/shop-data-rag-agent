@@ -15,7 +15,7 @@ The assistant uses Claude with two tools: **SQL** for exact numbers, and **searc
 - **SQL and search combined:** Claude can limit a review search with SQL, e.g. "reviews of *late* orders from *Rio de Janeiro*"
 - **An agent loop written by hand** with the official Anthropic Java SDK: Claude decides which tools to call, reads the results, and calls more if it needs them
 - **Self-correction:** when a query fails, Claude gets the error message and fixes the query
-- **Live progress:** answers stream to the page, and each tool step shows as soon as it runs
+- **Live progress:** answers stream to the page, and each tool step shows as soon as it runs, with a live summary of Claude's thinking
 - **Answers you can check:** the UI shows every SQL query and review search with its results
 - **Safe by design:** model-written SQL can't change the data (see [Safety](#safety))
 - **Prompt caching:** the schema and instructions are cached between calls, so repeat requests cost less
@@ -252,7 +252,7 @@ curl -G localhost:8080/api/search --data-urlencode "q=I did not receive the invo
   --data-urlencode "keywords=nota fiscal" -d limit=5
 ```
 
-`POST /api/chat/stream` takes the same body and sends server-sent events instead: `text` (a piece of Claude's text as it's written), `step` (a finished tool call), then `done` (the full response) or `error`. The chat page uses this one.
+`POST /api/chat/stream` takes the same body and sends server-sent events instead: `thinking` (a piece of Claude's thinking summary), `text` (a piece of Claude's text as it's written), `step` (a finished tool call), then `done` (the full response) or `error`. The chat page uses this one.
 
 The `/api/chat` response contains `answer`, `steps` (each tool call with its input and results, or an error), and the token counts and time.
 
