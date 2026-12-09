@@ -5,7 +5,7 @@ Ask questions about an online shop's data in plain language and get answers back
 The assistant uses Claude with two tools: **SQL** for exact numbers, and **search by meaning** over customer reviews. It works on a local SQLite database of about 100k real orders and reviews. Every answer shows the queries and searches it ran and what came back, so you can check it.
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="Chat answering 'What were the top 5 product categories by sales in 2017?' with a table, and the SQL query and result rows below it" width="700">
+  <img src="docs/demo.gif" alt="Asking 'What do customers in Rio de Janeiro say about late deliveries?': tool steps appear live, then the answer with quoted reviews, and the SQL queries and review searches it ran" width="700">
 </p>
 
 ## Features
@@ -296,7 +296,7 @@ See [plan.md](plan.md) for details.
 - [x] MCP server: the same tools for Claude Code (HTTP) and Claude Desktop (stdio)
 - [x] Streaming answers and live tool steps
 - [x] Docker setup
-- [ ] Demo GIF
+- [x] Demo GIF
 
 ## License
 

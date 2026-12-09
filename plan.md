@@ -30,7 +30,7 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 - [x] Free check run in code, no Claude calls: precision@10 and star agreement (`RetrievalEvalTest.kt`, report in `eval/retrieval/report.md`)
 - [x] Found and fixed: 260 reviews with no real text (".", "****") were indexed and filled the results for rare topics
 - [x] Baseline: **59% precision@10**, 64% precision@5, 88% star agreement. Weak on rare keyword topics (invoice: 376 matching reviews exist, only 1 in the top 10)
-- [ ] Later, optional: test questions for the full chat answers (this one calls Claude and costs money)
+- Skipped: test questions for the full chat answers (they call Claude and cost money)
 
 ### 5. Hybrid search
 - [x] Keyword search with SQLite FTS5 (accents ignored), combined with search by meaning by reciprocal rank fusion
@@ -42,14 +42,14 @@ Data: [Olist Brazilian e-commerce dataset](https://www.kaggle.com/datasets/olist
 - [x] Streamable HTTP at `/mcp` inside the app, for Claude Code
 - [x] stdio mode (`scripts/mcp-stdio.sh`, no web server and no API key), for Claude Desktop
 - [x] Tested with raw MCP messages over both transports: handshake, tool list, tool calls, and a blocked `DELETE`
-- [ ] Try it in Claude Desktop / Claude Code and record a short demo
-
-## Next
+- [x] Connected to Claude Code (`claude mcp add --transport http shop-data http://localhost:8080/mcp`); no separate MCP recording
 
 ### 7. Make it presentable
 - [x] README: what it does, how it works (diagram), evaluation results, setup, MCP
 - [x] Streaming answers: `POST /api/chat/stream` (server-sent events); the page shows each tool step live, then the answer
 - [x] Docker: multi-stage `Dockerfile` and `compose.yaml` (data and model mounted); tested: starts in ~8 s, search and MCP work
 - [x] Pushed to GitHub
-- [ ] Demo GIF or screenshots of a review search and of Claude Code using the MCP tools (needs a screen recording)
+- [x] Demo GIF of the web chat (`docs/demo.gif`)
 - [x] Live progress checked in the browser: tool steps and a thinking summary stream; the API sends the final text in a quick burst after thinking
+
+All steps are done.
